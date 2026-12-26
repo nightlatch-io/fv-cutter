@@ -830,19 +830,6 @@ export async function importCrv3dSheetProject(
     idCounters,
   })
 
-  // Bar sheets need rotary operations, which these flat cuts do not map to.
-  const toolpaths = isRotary ? null : await readToolpaths(cfb, doc)
-  const toolpathPlan = toolpaths && planVectricToolpaths({
-    toolpaths,
-    features: vecResult.features,
-    featureIdsByEntity: vecResult.featureIdsByEntity,
-    stock,
-    unitScale,
-    idCounters,
-  })
-
-  const folders: FeatureFolder[] = [...vecResult.folders, ...(toolpathPlan?.folders ?? [])]
-  const features: SketchFeature[] = toolpathPlan ? [...toolpathPlan.features] : [...vecResult.features]
   let hasBottomContent = vecResult.hasBottomContent
   let reliefFeatureCount = 0
 
@@ -859,6 +846,21 @@ export async function importCrv3dSheetProject(
     tessellateSheet,
   })
   reliefFeatureCount = reliefRes.features.length
+
+  // Bar sheets need rotary operations, which these flat cuts do not map to.
+  const toolpaths = isRotary ? null : await readToolpaths(cfb, doc)
+  const toolpathPlan = toolpaths && planVectricToolpaths({
+    toolpaths,
+    features: vecResult.features,
+    featureIdsByEntity: vecResult.featureIdsByEntity,
+    models: reliefRes.features,
+    stock,
+    unitScale,
+    idCounters,
+  })
+  // Solids apply in tree order, so the folders holding them come first.
+  const folders: FeatureFolder[] = [...(toolpathPlan?.folders ?? []), ...vecResult.folders]
+  const features: SketchFeature[] = toolpathPlan ? [...toolpathPlan.features] : [...vecResult.features]
   // Place 3D models at the front so `isFirstFeatureValid` is satisfied even when Subtracts follow
   features.unshift(...reliefRes.features)
   if (reliefRes.hasBottomModels) hasBottomContent = true

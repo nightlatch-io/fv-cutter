@@ -57,6 +57,13 @@ export interface ProtectedFootprintOptions {
    * sections instead of their stored silhouette (issue #933).
    */
   excludeModels?: boolean
+  /**
+   * With `featureClearanceZ`: leave out the material that a later subtract has
+   * opened from the top of an add down to that Z, as an outside edge route does
+   * (issue #914). A relief that covers its whole part sits in such an opening,
+   * and the part's outline would otherwise block every level.
+   */
+  openThroughSubtracts?: boolean
   featureExpansion?: number
   clampExpansion?: number
   tabExpansion?: number
@@ -598,6 +605,16 @@ export function tabStandsInStock(project: Project, tab: Pick<Tab, 'z_top' | 'z_b
   return tab.z_top > tab.z_bottom && tab.z_bottom < project.stock.thickness
 }
 
+/** Footprints of the `later` subtracts that open `solid` from its top down to `z`. */
+function openingsAbove(project: Project, solid: SketchFeature, later: readonly SketchFeature[], z: number): ClipperPath[] {
+  const top = resolveFeatureZSpan(project, solid).max
+  return later.filter((feature) => {
+    if (feature.operation !== 'subtract') return false
+    const span = resolveFeatureZSpan(project, feature)
+    return span.max >= top - 1e-6 && span.min <= z + 1e-6
+  }).flatMap((feature) => featureFootprintPaths(feature))
+}
+
 export function buildProtectedFootprintPaths(
   project: Project,
   options: ProtectedFootprintOptions,
@@ -607,7 +624,8 @@ export function buildProtectedFootprintPaths(
   const tabExpansion = Math.max(0, options.tabExpansion ?? featureExpansion)
   const clampExpansion = Math.max(0, options.clampExpansion ?? featureExpansion)
 
-  for (const feature of resolvedProjectFeatures(project)) {
+  const features = resolvedProjectFeatures(project)
+  for (const [order, feature] of features.entries()) {
     if (options.targetFeatureIds.has(feature.id)) continue
     if (feature.operation !== 'add' && feature.operation !== 'model') continue
     if (options.excludeModels && feature.operation === 'model') continue
@@ -622,7 +640,12 @@ export function buildProtectedFootprintPaths(
       continue
     }
 
-    const expandedFootprints = offsetClipperPaths(featureFootprintPaths(feature), featureExpansion)
+    const openings = options.openThroughSubtracts && options.featureClearanceZ !== undefined && feature.operation === 'add'
+      ? openingsAbove(project, feature, features.slice(order + 1), options.featureClearanceZ)
+      : []
+    const footprints = differenceClipperPaths(featureFootprintPaths(feature), openings)
+    if (footprints.length === 0) continue
+    const expandedFootprints = offsetClipperPaths(footprints, featureExpansion)
     const envelope = typeof options.machiningEnvelopePaths === 'function'
       ? options.machiningEnvelopePaths()
       : options.machiningEnvelopePaths

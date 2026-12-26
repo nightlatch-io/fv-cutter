@@ -1068,6 +1068,24 @@ function testRoughSurfaceClearsOverTheModelLowerParts(): void {
     'expected rough cuts over the model lower parts at Z=4, inside the model envelope')
 }
 
+function testRoughSurfaceCutsInAPartItsModelCovers(): void {
+  // The part has the outline of the model's base and is as tall as the stock, so
+  // the cutter only gets in where a later subtract opens it.
+  const base = makeContainingAddFeature()
+  const part = { ...base, sketch: { ...base.sketch, profile: rectProfile(0, 0, 12, 8) } }
+  const opening = { ...makeContainingSubtractFeature(), z_bottom: 0 }
+  const depths = (features: SketchFeature[]): number[] => {
+    const { project, operation } = makeProject(['model1'])
+    replaceProjectFeatures(project, [...features, ...project.features])
+    return generateRoughSurfaceToolpath(project, operation).moves
+      .filter(({ kind, to }) => kind === 'cut' && to.x > 0 && to.x < 12 && to.y > 0 && to.y < 8)
+      .map(({ to }) => to.z)
+  }
+  assert(Math.min(...depths([part])) >= 6, 'the cutter only touches the top of a solid part')
+  assert(Math.min(...depths([opening, part])) >= 6, 'an opening made before the part is refilled by it')
+  assert(Math.min(...depths([part, opening])) <= 1, 'the opening is cut down to the base of the model')
+}
+
 function testRoughSurfaceRespectsSplitPocketDepths(): void {
   console.log('Testing rough_surface respects split subtract pocket depths...')
   const { project, operation } = makeProject(['model1'])
@@ -1494,6 +1512,7 @@ testRoughSurfaceRegionMaskAllowsEntry()
 testRoughSurfaceDefaultEntryMatchesExplicitPlunge()
 testRoughSurfaceFindsModelWhenRegionIsFirst()
   testRoughSurfaceDefaultsLegacyModelFormatToStl()
+  testRoughSurfaceCutsInAPartItsModelCovers()
   testRoughSurfaceCutsVerticalPocketAndOutsideWall()
   testRoughSurfaceProtectsWallTab()
   testRoughSurfaceKeepsEveryGenuineFloorLevel()

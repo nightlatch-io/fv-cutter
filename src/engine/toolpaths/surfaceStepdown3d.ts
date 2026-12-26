@@ -817,6 +817,7 @@ export function resolve3DSurfaceStepdown(
       // A tip on a plate top is touching it, not cutting it, and stock to leave
       // holds the tip that far above (issue #773).
       featureClearanceZ: protectionZ,
+      openThroughSubtracts: true,
       featureExpansion: 0,
       tabExpansion: 0,
       clampExpansion: 0,
