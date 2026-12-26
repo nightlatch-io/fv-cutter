@@ -162,4 +162,5 @@ How the settings turn into motion:
 - **3D roughing** (`RoughMachine`): `_pkpdDoZLevelRoughing`, `_pkpdZLevelStrategy` (`0` = offset, others *unverified*), `_pkpdRoughingAllowance`. The tool centre goes `_pkpdAllowance` past the boundary vector.
 - **3D finishing** (`FinishMachine`): `_pkpdDoRaster`, `_pkpdRasterAngle`; the stepover is the tool's.
 - `ProjectToolpath` drops the cut onto the 3D model. It has no effect on a sheet without one.
+- A V-carve can save **further passes** as records with a tool and moves, whose only setting is `EditingDialog` = `?`. They belong to the toolpath before them.
 - A **chamfer** (`uiChamferDialog`) is followed by a `Profile Outside` of the same name without targets. Not imported.
