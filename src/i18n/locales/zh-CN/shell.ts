@@ -125,4 +125,19 @@ export const shellZhCN: Record<keyof typeof shellEn, string> = {
   'platform.readProjectFailed': '读取项目文件失败。',
   'platform.openProjectFailed': '打开项目文件失败。',
   'platform.readFileError': '读取“{name}”失败。文件可能过大或无法访问。',
+
+  // In-app updates (components/layout/UpdateNotice.tsx)
+  'shell.update.checking': '正在检查更新…',
+  'shell.update.current': 'FV cutter {version} 已是最新版本。',
+  'shell.update.available': 'FV cutter {version} 可以安装',
+  'shell.update.install': '安装并重启',
+  'shell.update.later': '稍后',
+  'shell.update.close': '关闭',
+  'shell.update.downloading': '正在下载 FV cutter {version}…',
+  'shell.update.ready': 'FV cutter {version} 已下载。请先保存项目，然后重启以完成更新。',
+  'shell.update.restart': '立即重启',
+  'shell.update.installing': '正在安装 FV cutter {version}…',
+  'shell.update.checkFailed': '无法检查更新',
+  'shell.update.installFailed': '无法安装更新',
+  'shell.update.openDownloads': '打开下载页面',
 }

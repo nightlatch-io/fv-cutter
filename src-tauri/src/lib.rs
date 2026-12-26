@@ -7,28 +7,6 @@ struct ExitCoordinator {
   exit_request_pending: AtomicBool,
 }
 
-/// Handles to the two "Update Channel" check items so their checked state can be
-/// driven as a radio group. The channel preference itself is persisted by the
-/// frontend (localStorage); Rust only mirrors it onto the native menu.
-struct ChannelMenuItems {
-  stable: tauri::menu::CheckMenuItem<tauri::Wry>,
-  snapshot: tauri::menu::CheckMenuItem<tauri::Wry>,
-}
-
-impl ChannelMenuItems {
-  fn apply(&self, channel: &str) {
-    let _ = self.stable.set_checked(channel == "stable");
-    let _ = self.snapshot.set_checked(channel == "snapshot");
-  }
-}
-
-/// Mirror the frontend's persisted update channel onto the native menu.
-/// Called once on startup so the checkmark reflects a previously saved choice.
-#[tauri::command]
-fn set_update_channel(channel: String, items: tauri::State<ChannelMenuItems>) {
-  items.apply(&channel);
-}
-
 /// The File > Export menu item. Its label names what the project's machine
 /// exports (G-code, or a ShopBot part file), which only the frontend knows.
 struct ExportMenuItem(tauri::menu::MenuItem<tauri::Wry>);
@@ -47,6 +25,16 @@ fn request_app_exit(app: tauri::AppHandle, exit_coordinator: tauri::State<ExitCo
   app.exit(0);
 }
 
+/// Relaunch into the version the updater just installed. The frontend has already
+/// dealt with unsaved changes, so this skips the exit prompt.
+#[tauri::command]
+fn restart_after_update(app: tauri::AppHandle, exit_coordinator: tauri::State<ExitCoordinator>) {
+  exit_coordinator.exit_request_pending.store(false, Ordering::SeqCst);
+  exit_coordinator.exit_confirmed.store(true, Ordering::SeqCst);
+  let _ = app.save_window_state(StateFlags::all());
+  app.request_restart();
+}
+
 #[tauri::command]
 fn cancel_app_exit_request(exit_coordinator: tauri::State<ExitCoordinator>) {
   exit_coordinator.exit_request_pending.store(false, Ordering::SeqCst);
@@ -63,13 +51,16 @@ pub fn run() {
             .level(log::LevelFilter::Info)
             .build(),
         )?;
+      } else {
+        // Left out of debug builds, so `tauri dev` never offers to replace itself.
+        app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
       }
 
       // -----------------------------------------------------------------------
       // Native menu
       // -----------------------------------------------------------------------
       use tauri::Manager;
-      use tauri::menu::{CheckMenuItem, Menu, MenuItem, Submenu, PredefinedMenuItem};
+      use tauri::menu::{Menu, MenuItem, Submenu, PredefinedMenuItem};
 
       let new_i        = MenuItem::with_id(app, "new",         "New",              true, Some("CmdOrCtrl+N"))?;
       let open_i       = MenuItem::with_id(app, "open",        "Open\u{2026}",     true, Some("CmdOrCtrl+O"))?;
@@ -89,23 +80,9 @@ pub fn run() {
       // description, links, license, and a support section.
       let about_i = MenuItem::with_id(app, "about", "About FV cutter", true, None::<&str>)?;
 
-      // Update items. "Check for Updates…" is a separate, user-initiated action
-      // handled by the frontend.
-      // The channel check state defaults to "snapshot" (the only published
-      // desktop channel today); the frontend re-syncs both checkmarks on mount
-      // from the persisted preference.
+      // Handled by the frontend, which also checks once after launch.
       let check_updates_i = MenuItem::with_id(app, "check_updates", "Check for Updates\u{2026}", true, None::<&str>)?;
-      let channel_stable_i   = CheckMenuItem::with_id(app, "channel_stable",   "Stable",   true, false, None::<&str>)?;
-      let channel_snapshot_i = CheckMenuItem::with_id(app, "channel_snapshot", "Snapshot", true, true,  None::<&str>)?;
-      let channel_menu = Submenu::with_id_and_items(app, "update_channel", "Update Channel", true, &[
-        &channel_stable_i,
-        &channel_snapshot_i,
-      ])?;
 
-      app.manage(ChannelMenuItems {
-        stable: channel_stable_i.clone(),
-        snapshot: channel_snapshot_i.clone(),
-      });
       app.manage(ExportMenuItem(export_i.clone()));
 
       // macOS app menu — must be the FIRST submenu; macOS replaces its label
@@ -113,7 +90,6 @@ pub fn run() {
       let app_menu = Submenu::with_id_and_items(app, "app", "FV cutter", true, &[
         &about_i,
         &check_updates_i,
-        &channel_menu,
         &PredefinedMenuItem::separator(app)?,
         &PredefinedMenuItem::services(app, None)?,
         &PredefinedMenuItem::separator(app)?,
@@ -158,17 +134,11 @@ pub fn run() {
       use tauri::{Emitter, Manager};
       let id = event.id().0.as_str();
 
-      // Update Channel acts as a radio group; mirror the choice onto the native
-      // menu immediately. The frontend persists it (and uses it for the check).
-      if id == "channel_stable" || id == "channel_snapshot" {
-        app.state::<ChannelMenuItems>().apply(id.trim_start_matches("channel_"));
-      }
-
       if let Some(window) = app.get_webview_window("main") {
         let _ = window.emit("menu", id.to_string());
       }
     })
-    .invoke_handler(tauri::generate_handler![request_app_exit, cancel_app_exit_request, set_update_channel, set_export_menu_label])
+    .invoke_handler(tauri::generate_handler![request_app_exit, cancel_app_exit_request, restart_after_update, set_export_menu_label])
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_opener::init())

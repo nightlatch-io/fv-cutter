@@ -6,7 +6,7 @@ FV cutter is **based on [PureCutCNC](https://github.com/PureCutCNC/purecutcnc)**
 
 ## Get it
 
-Installers for Linux and Windows are built automatically and appear under [Releases](https://github.com/nightlatch-io/fv-cutter/releases).
+Installers for Linux and Windows are built automatically and appear under [Releases](https://github.com/nightlatch-io/fv-cutter/releases). Installed copies offer new versions themselves, so you only download it once.
 
 ## Run it from source
 

@@ -1,6 +1,8 @@
 # INDEX — tools/download-manifest-gate/
 
-- [`gate.ts`](gate.ts) — decides whether a desktop deploy may replace the published `downloads/{channel}/{platform}.json` in the pages repo (#1000): only with the same or a newer version, by the `compareVersions` the app's update check uses ([`src/utils/versionCompare.ts`](../../src/utils/versionCompare.ts)). A missing manifest is written; a missing pages checkout or an unreadable or versionless manifest is an error.
+Kept from upstream; FV cutter does not use it. Its releases and updates come from `.github/workflows/installers.yml`.
+
+- [`gate.ts`](gate.ts) — decides whether a desktop deploy may replace the published `downloads/{channel}/{platform}.json` in the pages repo (#1000): only with the same or a newer version, by `compareVersions` ([`src/utils/versionCompare.ts`](../../src/utils/versionCompare.ts)). A missing manifest is written; a missing pages checkout or an unreadable or versionless manifest is an error.
 - [`cli.ts`](cli.ts) — entry point for the [`download-manifest-gate`](../../.github/actions/download-manifest-gate/action.yml) action; sets the `publish` step output the three `deploy-*.yml` workflows condition their manifest write and push on.
 - [`gate.test.ts`](gate.test.ts) — decision and CLI tests, run by `npm test`.
 

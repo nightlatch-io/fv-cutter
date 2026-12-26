@@ -15,11 +15,9 @@
  */
 
 /**
- * Semver-ish version comparison with no imports, so both the desktop update
- * check ([`updateCheck.ts`](updateCheck.ts)) and the deploy-side download
- * manifest gate (`tools/download-manifest-gate`, issue #1000) can use the same
- * rule for "newer" — the gate runs on plain Node in CI and must not pull in the
- * app's React hooks.
+ * Semver-ish version comparison with no imports, so the deploy-side download
+ * manifest gate (`tools/download-manifest-gate`, issue #1000) can run it on
+ * plain Node in CI without pulling in the app.
  */
 
 interface ParsedVersion {
