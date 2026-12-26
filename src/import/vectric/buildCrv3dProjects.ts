@@ -838,6 +838,8 @@ export async function importCrv3dSheetProject(
       ...starter.meta,
       name: projectName,
       units: options.targetUnits,
+      // Imported sheets often hold hundreds of contours whose labels would cover the artwork.
+      showFeatureInfo: false,
       projectType: isRotary ? 'rotary' : 'milling',
     },
     grid: defaultGrid(options.targetUnits),
