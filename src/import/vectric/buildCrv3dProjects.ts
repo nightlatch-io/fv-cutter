@@ -69,10 +69,13 @@ import {
   parseCrv3dArchive,
   summarizeCrv3dDocument,
   type Crv3dDocumentData,
+  type VectricCadEntity,
   type VectricCadSheet,
   type VectricSceneNode,
 } from './crv3d'
 import { VectricImportError } from './errors'
+import { addVectricOperations, planVectricToolpaths, type VectricToolpathPlan } from './toolpathOperations'
+import { parseVectricToolpaths, type VectricToolpath } from './toolpaths'
 import { translateSheetVectorsAndTabs } from './vectorsAndTabs'
 import { tessellateCrv3dSheetReliefs, type VectricMeshBody } from './vectricImportClient'
 import type { VectricProgressEvent } from './vectricProtocol'
@@ -543,7 +546,29 @@ function formatToleranceValue(value: number): string {
   return Number(value.toFixed(4)).toString()
 }
 
+const TOOLPATH_STREAM = 'Toolpaths/ToolpathData'
+/** Larger streams are almost all calculated moves; reading one whole could exhaust browser memory. */
+const MAX_TOOLPATH_STREAM_BYTES = 512 * 1024 * 1024
+
+/** Null when the file has toolpath data that was not read. */
+async function readToolpaths(cfb: CfbArchive, doc: Crv3dDocumentData): Promise<VectricToolpath[] | null> {
+  const info = cfb.getStreamInfo(TOOLPATH_STREAM)
+  if (!info || info.size === 0) return []
+  if (info.size > MAX_TOOLPATH_STREAM_BYTES) return null
+  const guids = new Set<string>()
+  const collect = (entities: readonly VectricCadEntity[]): void => {
+    for (const entity of entities) {
+      guids.add(entity.entityGuidHex)
+      if (entity.kind === 'group') collect(entity.children)
+    }
+  }
+  for (const layer of doc.layers) collect(layer.entities)
+  return parseVectricToolpaths(await cfb.readStream(TOOLPATH_STREAM), (guid) => guids.has(guid))
+}
+
 function buildConversionReport(params: {
+  /** Null when the toolpaths were not read. */
+  toolpathPlan: VectricToolpathPlan | null
   doc: Crv3dDocumentData
   sheet: VectricCadSheet
   sourceName: string
@@ -561,6 +586,7 @@ function buildConversionReport(params: {
   vectorWarnings: string[]
 }): ProjectConversionReport {
   const {
+    toolpathPlan,
     doc,
     sheet,
     sourceName,
@@ -674,7 +700,9 @@ function buildConversionReport(params: {
     })
   }
 
-  if (doc.skippedToolpathBytes > 0) {
+  if (toolpathPlan) {
+    findings.push(...toolpathPlan.findings)
+  } else if (doc.skippedToolpathBytes > 0) {
     findings.push({
       status: 'unsupported',
       category: 'toolpaths',
@@ -802,8 +830,19 @@ export async function importCrv3dSheetProject(
     idCounters,
   })
 
-  const folders: FeatureFolder[] = [...vecResult.folders]
-  const features: SketchFeature[] = [...vecResult.features]
+  // Bar sheets need rotary operations, which these flat cuts do not map to.
+  const toolpaths = isRotary ? null : await readToolpaths(cfb, doc)
+  const toolpathPlan = toolpaths && planVectricToolpaths({
+    toolpaths,
+    features: vecResult.features,
+    featureIdsByEntity: vecResult.featureIdsByEntity,
+    stock,
+    unitScale,
+    idCounters,
+  })
+
+  const folders: FeatureFolder[] = [...vecResult.folders, ...(toolpathPlan?.folders ?? [])]
+  const features: SketchFeature[] = toolpathPlan ? [...toolpathPlan.features] : [...vecResult.features]
   let hasBottomContent = vecResult.hasBottomContent
   let reliefFeatureCount = 0
 
@@ -853,12 +892,14 @@ export async function importCrv3dSheetProject(
     operations: [],
   }
 
-  const project = normalizeProject(rawInput)
+  const normalized = normalizeProject(rawInput)
+  const project = toolpathPlan ? addVectricOperations(normalized, toolpathPlan) : normalized
   const sceneFindings = inspectSheetSceneFindings(doc, sheet.sheetUuid)
   const fileName = 'name' in file && typeof (file as { name?: unknown }).name === 'string'
     ? (file as { name: string }).name
     : undefined
   const report = buildConversionReport({
+    toolpathPlan,
     doc,
     sheet,
     sourceName: options.baseProjectName,

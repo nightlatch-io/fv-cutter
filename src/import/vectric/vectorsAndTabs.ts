@@ -73,6 +73,8 @@ export interface TranslatedSheetVectorsAndTabs {
   tabs: Tab[]
   hasBottomContent: boolean
   warnings: string[]
+  /** Feature ids by the GUID of their Vectric vector, and of every group that holds it. */
+  featureIdsByEntity: Map<string, string[]>
 }
 
 function mat3Determinant2x2(m: Mat3RowMajor): number {
@@ -404,6 +406,7 @@ interface RawExtractedContour {
   contour: VectricCadContourEntity
   worldMat: Mat3RowMajor
   name: string
+  entityGuids: string[]
 }
 
 function collectSheetContours(
@@ -415,6 +418,7 @@ function collectSheetContours(
   layerVisible: boolean,
   placement: SheetPlacementTransform,
   out: RawExtractedContour[],
+  groupGuids: readonly string[] = [],
 ): void {
   for (const ent of entities) {
     if (ent.sheetUuid !== sheetUuid) continue
@@ -436,6 +440,7 @@ function collectSheetContours(
         contour: ent,
         worldMat,
         name: `${layerName} ${kindLabel} ${out.length + 1}`,
+        entityGuids: [...groupGuids, ent.entityGuidHex],
       })
     } else {
       const nextMat = multiplyMat3(parentMat, ent.mat3)
@@ -448,6 +453,7 @@ function collectSheetContours(
         layerVisible,
         placement,
         out,
+        [...groupGuids, ent.entityGuidHex],
       )
     }
   }
@@ -491,7 +497,7 @@ export function translateSheetVectorsAndTabs(params: {
   }
 
   if (extracted.length === 0) {
-    return { folders: [], features: [], tabs: [], hasBottomContent: false, warnings: [] }
+    return { folders: [], features: [], tabs: [], hasBottomContent: false, warnings: [], featureIdsByEntity: new Map() }
   }
 
   // Classify Top and Bottom contours separately so nesting on Top never subtracts Bottom contours!
@@ -500,6 +506,7 @@ export function translateSheetVectorsAndTabs(params: {
   const features: SketchFeature[] = []
   const tabs: Tab[] = []
   let hasBottomContent = false
+  const featureIdsByEntity = new Map<string, string[]>()
 
   const getOrCreateFolderId = (rawLayerName: string): string => {
     const fullFolderName = folderPrefix ? `${folderPrefix} / ${rawLayerName}` : rawLayerName
@@ -557,6 +564,11 @@ export function translateSheetVectorsAndTabs(params: {
         }
       }
 
+      for (const guid of src.entityGuids) {
+        const ids = featureIdsByEntity.get(guid)
+        if (ids) ids.push(featureId)
+        else featureIdsByEntity.set(guid, [featureId])
+      }
       features.push({
         id: featureId,
         name: cShape.name,
@@ -597,5 +609,6 @@ export function translateSheetVectorsAndTabs(params: {
     tabs,
     hasBottomContent,
     warnings,
+    featureIdsByEntity,
   }
 }

@@ -304,6 +304,7 @@ export const camEn = {
   'cam.operation.contourSpacing': 'Contour spacing',
   'cam.operation.stepoverRatio': 'Stepover ratio',
   'cam.operation.followModelSurface': 'Follow the model surface',
+  'cam.operation.clearFlatAreas': 'Clear wide flat areas',
   'cam.operation.trochoidalRingPitch': 'Rings {pitch} apart in a {width} channel',
   'cam.operation.scallopHeight': 'Scallop height',
   'cam.operation.scallopHeightTooltip': 'Target ridge height between adjacent ball-endmill finish passes.',

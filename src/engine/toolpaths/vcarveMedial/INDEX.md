@@ -17,6 +17,9 @@ the robust successor to the offset-stepping skeleton experiments (issue #177).
   mirroring the other v-carve generators (bands/regions via
   `resolvePocketRegions`, v-bit validation, per-region sample budget and
   empty-result auto-refinement). Re-exports the module surface.
+- `flatAreas.ts` — `clearFlatAreas`: stepdown pass depths, offset rings over the
+  floor of areas wider than the V-bit reaches, and the part of the skeleton each
+  later pass still has to deepen.
 - `resolution.ts` — pure region-scale sampling resolver: targets 160 boundary
   samples across the shorter XY span and enforces the per-region sample budget
   without an absolute project-unit ceiling.
@@ -35,6 +38,9 @@ the robust successor to the offset-stepping skeleton experiments (issue #177).
 ## Parameters
 - Boundary sampling resolution is internal and derived independently from each
   resolved region's size; legacy `operation.stepover` values remain serialized
-  for compatibility but do not affect medial toolpaths.
+  for compatibility but affect medial toolpaths only with `clearFlatAreas`.
+- `operation.clearFlatAreas` — also clears wide floors: final rings `stepover` ×
+  tool diameter apart, in passes no deeper than `stepdown`. Off or missing emits
+  the same moves as before the option existed.
 - `operation.maxCarveDepth` — depth clamp for wide areas
 - `operation.debugToolpath` — tags cut moves with `source: 'medial-axis'`

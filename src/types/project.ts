@@ -1022,6 +1022,10 @@ export interface Operation {
    *  surface instead of stopping flat at the layer floor (#1486). Missing or
    *  false keeps flat layers so existing projects cut unchanged. */
   followModelSurface?: boolean
+  /** Whether a medial V-carve also clears the floor of areas too wide to reach
+   *  their full V depth, with rings `stepover` apart in `stepdown` passes.
+   *  Missing or false cuts centre lines only, so existing projects are unchanged. */
+  clearFlatAreas?: boolean
   stockToLeaveRadial: number
   stockToLeaveAxial: number
   finishWalls: boolean

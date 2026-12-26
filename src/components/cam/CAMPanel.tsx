@@ -1200,6 +1200,20 @@ export function CAMPanel({
           <OperationParameterReference kind="maxDepth" />
         </label>
       ),
+      clearFlatAreas: () => (
+        <label className="properties-check">
+          <input
+            type="checkbox"
+            checked={operation.clearFlatAreas ?? false}
+            onChange={(event) => updateOperation(operation.id, {
+              clearFlatAreas: event.target.checked,
+              // A V-bit leaves a ridge between rings, so an end mill's usual stepover is far too wide.
+              ...(event.target.checked ? { stepover: Math.min(operation.stepover, 0.05) } : {}),
+            })}
+          />
+          <span>{camT('cam.operation.clearFlatAreas')}</span>
+        </label>
+      ),
       carveDepth: () => (
         <label className="properties-field">
           <span>{camT('cam.operation.carveDepth')}</span>

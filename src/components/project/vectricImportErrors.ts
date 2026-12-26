@@ -140,6 +140,22 @@ export function projectConversionFindingMessage(
       return td('dialogs.importProject.finding.toolpathsSkipped', {
         size: formatImportByteSize(Number(p.bytes ?? 0), td),
       })
+    case 'toolpaths-converted':
+      return td('dialogs.importProject.finding.toolpathsConverted', { count: p.count ?? 0, names: p.names ?? '' })
+    case 'toolpath-unsupported':
+      return td('dialogs.importProject.finding.toolpathUnsupported', { name: p.name ?? '', type: p.type ?? '' })
+    case 'toolpath-no-shapes':
+      return td('dialogs.importProject.finding.toolpathNoShapes', { name: p.name ?? '' })
+    case 'toolpath-open-shapes':
+      return td('dialogs.importProject.finding.toolpathOpenShapes', { name: p.name ?? '', count: p.count ?? 0 })
+    case 'toolpath-depth-limited':
+      return td('dialogs.importProject.finding.toolpathDepthLimited', { name: p.name ?? '' })
+    case 'toolpath-tool-missing':
+      return td('dialogs.importProject.finding.toolpathToolMissing', { name: p.name ?? '' })
+    case 'toolpath-extra-tool':
+      return td('dialogs.importProject.finding.toolpathExtraTool', { name: p.name ?? '' })
+    case 'toolpath-settings-omitted':
+      return td('dialogs.importProject.finding.toolpathSettingsOmitted', { name: p.name ?? '' })
     case 'tabs-converted':
       return td('dialogs.importProject.finding.tabsConverted', { count: p.count ?? 0 })
     case 'tabs-rotary-unsupported':
