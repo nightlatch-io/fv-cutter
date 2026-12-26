@@ -42,8 +42,8 @@ export const DEFAULT_CHANNEL: UpdateChannel = 'stable'
 
 const CHANNEL_STORAGE_KEY = 'purecutcnc.updateChannel'
 
-const DOWNLOADS_BASE = 'https://purecutcnc.github.io/downloads'
-const RELEASES_PAGE = 'https://github.com/PureCutCNC/purecutcnc/releases'
+const DOWNLOADS_BASE = 'https://raw.githubusercontent.com/nightlatch-io/fv-cutter/downloads'
+const RELEASES_PAGE = 'https://github.com/nightlatch-io/fv-cutter/releases'
 
 /** Shape of downloads/{channel}/{platform}.json written by the deploy CI. */
 export interface DownloadAsset {

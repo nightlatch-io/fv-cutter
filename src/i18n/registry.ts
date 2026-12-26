@@ -378,7 +378,7 @@ export function parseLanguageImport(json: string): LanguageValidationResult {
   }
   const record = parsed as Record<string, unknown>
   if (record.format !== LANGUAGE_EXPORT_FORMAT) {
-    return { error: `Not a PureCutCNC language file (missing "format": "${LANGUAGE_EXPORT_FORMAT}").` }
+    return { error: `Not a FV cutter language file (missing "format": "${LANGUAGE_EXPORT_FORMAT}").` }
   }
   if (record.schemaVersion !== CUSTOM_LANGUAGE_SCHEMA_VERSION) {
     return {

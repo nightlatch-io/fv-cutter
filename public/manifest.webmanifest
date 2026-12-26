@@ -1,6 +1,6 @@
 {
-  "name": "PureCutCNC",
-  "short_name": "PureCutCNC",
+  "name": "FV cutter",
+  "short_name": "FV cutter",
   "description": "Browser-based 2.5D CAD/CAM for CNC hobbyists.",
   "start_url": "/",
   "scope": "/",

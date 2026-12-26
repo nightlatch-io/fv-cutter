@@ -174,7 +174,7 @@ async function testCheckDesktopUpdate() {
   assert(unsupported.kind === 'error', 'no platform -> error')
 
   assert(
-    manifestUrl('snapshot', 'macos') === 'https://purecutcnc.github.io/downloads/snapshot/macos.json',
+    manifestUrl('snapshot', 'macos') === 'https://raw.githubusercontent.com/nightlatch-io/fv-cutter/downloads/snapshot/macos.json',
     'manifestUrl builds expected path'
   )
   console.log('testCheckDesktopUpdate PASS')

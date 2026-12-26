@@ -148,7 +148,7 @@ export const dialogsEn = {
   'dialogs.importGeometry.tessellatingStep': 'Tessellating STEP model',
 
   // ── Import Geometry: format labels (descriptive, not acronyms) ──
-  'dialogs.importGeometry.formatLabel.camj': 'PureCutCNC project',
+  'dialogs.importGeometry.formatLabel.camj': 'FV cutter project',
   'dialogs.importGeometry.formatLabel.unknown': 'Unknown',
 
   // ── Import Geometry: import-complete alert ──
@@ -409,7 +409,7 @@ export const dialogsEn = {
   'dialogs.machineEditor.invalidJson': 'Invalid JSON syntax',
   'dialogs.machineEditor.diagnosticsTitle': 'Machine template problems',
   'dialogs.machineEditor.diagnosticsHint': 'Correct every line below before this machine can export. Line numbers count from the start of each template.',
-  'dialogs.machineEditor.opensbpNote': 'This machine exports ShopBot part files. PureCutCNC writes the whole program, so there are no G-code commands or templates to edit here. Axis mapping, number format and arc support are in the raw JSON section.',
+  'dialogs.machineEditor.opensbpNote': 'This machine exports ShopBot part files. FV cutter writes the whole program, so there are no G-code commands or templates to edit here. Axis mapping, number format and arc support are in the raw JSON section.',
   'dialogs.machineEditor.rotary': 'Rotary axis',
   'dialogs.machineEditor.rotaryNone': 'None',
   'dialogs.machineEditor.rotaryBarX': 'Bar along X',
@@ -506,7 +506,7 @@ export const dialogsEn = {
   'dialogs.machineManager.saveToMyMachines': 'Save to my machines',
   'dialogs.machineManager.projectCopyHint': 'This machine travels with the project. It stays usable for export even though it is not in your library.',
   'dialogs.machineManager.comparisonTitle': 'This project uses a different copy',
-  'dialogs.machineManager.comparisonBodyBuiltin': 'The project copy of “{name}” differs from the built-in definition in this version of PureCutCNC. Updating it may change exported G-code.',
+  'dialogs.machineManager.comparisonBodyBuiltin': 'The project copy of “{name}” differs from the built-in definition in this version of FV cutter. Updating it may change exported G-code.',
   'dialogs.machineManager.comparisonBodyCustom': 'The project copy of “{name}” differs from your saved copy in my machines. Updating it may change exported G-code.',
   'dialogs.machineManager.comparisonFields': 'Differences: {fields}',
   'dialogs.machineManager.field.id': 'identifier',
@@ -701,7 +701,7 @@ export const dialogsEn = {
   'dialogs.importProject.previewAlt': 'Project embedded preview',
   'dialogs.importProject.sheetsCount': 'sheet(s)',
   'dialogs.importProject.layersCount': 'layer(s)',
-  'dialogs.importProject.skippedToolpathsNote': 'Toolpaths ({size}) are skipped — re-author operations in PureCutCNC for your machine.',
+  'dialogs.importProject.skippedToolpathsNote': 'Toolpaths ({size}) are skipped — re-author operations in FV cutter for your machine.',
   'dialogs.importProject.sizeKb': '{value} KB',
   'dialogs.importProject.sizeMb': '{value} MB',
   'dialogs.importProject.sheetLabel': 'Sheet to import',
@@ -736,8 +736,8 @@ export const dialogsEn = {
   'dialogs.importProject.finding.reliefsResampled': 'Composited mixed-resolution 3D reliefs onto a {step} {unit} sheet grid to stay within the 16M-cell limit.',
   'dialogs.importProject.finding.reliefsUnsupportedModel': 'Skipped {count} 3D model(s) using an unsupported pool format.',
   'dialogs.importProject.finding.levelCropOmitted': 'Level boundary cropping is not applied to composited 3D reliefs; verify relief bounds.',
-  'dialogs.importProject.finding.toolpathsSkipped': 'Vectric toolpaths ({size}) are not imported; create PureCutCNC operations for your machine.',
-  'dialogs.importProject.finding.tabsConverted': 'Converted {count} contour holding tab(s) (3D ramp tabs map to PureCutCNC smooth tabs). Verify tab width, height, and placement before cutting.',
+  'dialogs.importProject.finding.toolpathsSkipped': 'Vectric toolpaths ({size}) are not imported; create FV cutter operations for your machine.',
+  'dialogs.importProject.finding.tabsConverted': 'Converted {count} contour holding tab(s) (3D ramp tabs map to FV cutter smooth tabs). Verify tab width, height, and placement before cutting.',
   'dialogs.importProject.finding.tabsRotaryUnsupported': 'Contour holding tabs are not supported on rotary sheets and were omitted.',
   'dialogs.importProject.finding.bottomSetupMapped': 'Sheet includes bottom-side geometry; mapped to a bottom setup with manual flip indexing. Verify flip axis and zero reference before machining.',
   'dialogs.importProject.finding.otherSheetsOmitted': 'File contains {sheetCount} sheets; imported "{sheetName}" only. Import again to bring in another sheet.',

@@ -447,8 +447,8 @@ export async function createOperationBookletPdf(input: OperationBookletInput): P
   const report = buildOperationBookletReport(input)
   const pdfDoc = await PDFDocument.create()
   pdfDoc.setTitle(`${report.projectName} - ${report.operationName}`)
-  pdfDoc.setSubject('PureCutCNC operation booklet')
-  pdfDoc.setProducer('PureCutCNC')
+  pdfDoc.setSubject('FV cutter operation booklet')
+  pdfDoc.setProducer('FV cutter')
 
   let regular = await pdfDoc.embedFont(StandardFonts.Helvetica)
   let bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
