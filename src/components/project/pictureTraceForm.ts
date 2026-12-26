@@ -75,8 +75,15 @@ export function defaultPictureTraceForm(image: HeightImage, stock: Stock, units:
   }
 }
 
-export function changeTraceMode(form: PictureTraceForm, mode: TraceMode): PictureTraceForm {
-  return { ...form, mode }
+/**
+ * Drawings are mostly photographed on paper that is lighter on one side, so
+ * strokes start with some contrast. Large solid shapes would be hollowed by it.
+ */
+const STROKE_CONTRAST = 5
+
+export function changeTraceMode(image: HeightImage, form: PictureTraceForm, mode: TraceMode): PictureTraceForm {
+  if (mode === 'colors') return { ...form, mode }
+  return changeContrast(image, { ...form, mode }, mode === 'centerlines' ? STROKE_CONTRAST : 0)
 }
 
 /** `area` is part of what the form shows now; null brings the whole picture back. */

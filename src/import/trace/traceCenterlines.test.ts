@@ -128,6 +128,26 @@ for (const half of [1, 2.5, 6]) {
   }
 }
 
+// ── Dense shading and patterns stay on the ink, without long false lines ─
+{
+  // Hatching both ways, close enough that every fork is near the next.
+  const hatch = (x: number, y: number): boolean => x > 20 && x < 180 && y > 20 && y < 180 && ((x + y * 0.3) % 7 < 3 || (y - x * 0.2 + 200) % 8 < 3)
+  const image = picture(200, 200, hatch)
+  for (const line of strokes(image, { smoothing: 1 })) {
+    const { points } = flattenProfile(line)
+    points.slice(1).forEach((b, i) => {
+      const a = points[i]
+      const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y))
+      for (let k = 0; k <= steps; k += 1) {
+        const [x, y] = [a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps]
+        const inked = [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([dx, dy]) => image.gray[Math.floor(y + dy) * 200 + Math.floor(x + dx)] < 0.5)
+        assert(inked, `a line crosses bare paper at ${x.toFixed(1)}, ${y.toFixed(1)}`)
+      }
+      assert(steps < 60 || hatch((a.x + b.x) / 2, (a.y + b.y) / 2), 'long lines follow a stroke')
+    })
+  }
+}
+
 // ── Finished size, and refusals ─────────────────────────────────────────
 {
   const image = picture(100, 50, pen(2, [at(20, 25), at(80, 25)]))

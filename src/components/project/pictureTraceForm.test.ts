@@ -75,7 +75,14 @@ const form = defaultPictureTraceForm(image, stock, 'mm')
   assert(changeCrop(image, red, { x: 0, y: 0, width: 0.5, height: 1 }, stock, 'mm').skipped === null, 'so do those of a crop')
 }
 
-// ── Strokes are lines, whatever the shapes were used for ────────────────
-assert(parsePictureTraceForm(changeTraceMode(form, 'centerlines')).mode === 'centerlines', 'the kind of tracing is passed on')
+// ── Strokes start with the paper's shade taken out, solid shapes do not ─
+{
+  const lines = changeTraceMode(image, form, 'centerlines')
+  assert(parsePictureTraceForm(lines).mode === 'centerlines' && lines.contrast === 5, 'strokes start with contrast')
+  assert(lines.threshold === changeContrast(image, form, 5).threshold, 'and the cutoff that goes with it')
+  const shapes = changeTraceMode(image, lines, 'shapes')
+  assert(shapes.contrast === 0 && shapes.threshold === form.threshold, 'shapes start without')
+  assert(changeTraceMode(image, lines, 'colors').contrast === 5, 'colors have no contrast to change')
+}
 
 console.log('pictureTraceForm.test.ts: all tests passed')
