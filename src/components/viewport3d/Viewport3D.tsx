@@ -69,6 +69,8 @@ import { createViewportRenderer, type WebglStatus } from './webglRenderer'
 import { WebglStatusOverlay } from './WebglStatusOverlay'
 import { createSceneLightRig } from '../../engine/sceneLighting'
 import { LightButton } from './LightControl'
+import { useLightExposure } from './lightExposure'
+import { createRenderGate } from './renderGate'
 import { plasmaKerfGeometry, plasmaKerfWidth } from '../plasmaKerfPreview'
 import { buildPlasmaKerfObjects, disposePlasmaKerfMaterial } from './plasmaKerfObjects'
 
@@ -505,6 +507,11 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   // Mirrored into a ref because the render loop is raw RAF, not React-driven.
   const isActiveRef = useRef(isActive)
   isActiveRef.current = isActive
+  // A ref, so asking for a draw never becomes a dependency of the scene build.
+  const [renderGate] = useState(createRenderGate)
+  const renderGateRef = useRef(renderGate)
+  // Re-renders this view when the shared light changes, so the scene is redrawn.
+  useLightExposure()
   const threePaletteRef = useRef(threePalette)
   const mountRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
@@ -666,11 +673,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     cameraRef.current = camera
 
     const controls = createOrbitControls(camera, renderer.domElement, {
-      onChange: () => {
-        // Camera fits also run while hidden; the active RAF draws on show (#1368).
-        if (!isActiveRef.current) return
-        renderer.render(scene, camera)
-      },
+      // The RAF loop coalesces pointer moves into one draw per frame. Camera
+      // fits also run while hidden; the active RAF draws on show (#1368).
+      onChange: renderGate.request,
       onPresetChange: (preset) => {
         setActivePreset(preset)
         syncGridVisibility()
@@ -685,7 +690,10 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     // this only drives the overlay while the context is gone.
     const detachContextGuard = attachWebglContextGuard(renderer.domElement, {
       onLost: () => setWebglStatus('context-lost'),
-      onRestored: () => setWebglStatus('ok'),
+      onRestored: () => {
+        renderGate.request()
+        setWebglStatus('ok')
+      },
     })
 
     function animate() {
@@ -695,9 +703,11 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       // so without this the 3D scene was re-submitted at 60 Hz behind the 2D
       // sketch for the life of the session. The scene itself stays built, so
       // switching back shows the current state on the very next frame.
-      if (!isActiveRef.current) return
+      // While shown, draw only the frames something asked for.
+      if (!renderGate.takeFrame(isActiveRef.current)) return
       renderer.render(scene, camera)
     }
+    renderGate.request()
     animate()
 
     const ro = new ResizeObserver(() => {
@@ -705,6 +715,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       renderer.setSize(mount.clientWidth, mount.clientHeight)
       camera.aspect = mount.clientWidth / mount.clientHeight
       camera.updateProjectionMatrix()
+      renderGate.request()
     })
     ro.observe(mount)
 
@@ -723,7 +734,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       // The next run gets a fresh context; a stale 'context-lost' must not outlive this one.
       setWebglStatus('ok')
     }
-  }, [syncGridVisibility])
+  }, [renderGate, syncGridVisibility])
 
   const disposeObjectMaterial = useCallback((material: THREE.Material | THREE.Material[]) => {
     // Also drops a `PointsMaterial`'s sprite texture (the pierce ring); the
@@ -931,6 +942,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
           return
         }
 
+        // This runs outside a React commit, so it asks for its own draw.
+        renderGateRef.current.request()
         clearRenderedObjects(scene)
         setModelTriangles(
           nextSceneObjects.modelMesh
@@ -1213,6 +1226,17 @@ useEffect(() => {
   if (projectKey === 0) return
   fitPendingRef.current = true
 }, [projectKey])
+
+// Everything above that touches the scene runs in an effect of this component or
+// of a child it renders, so one draw per commit covers them all. Keep this last,
+// and without a dependency list. The placement tools and the layer split planes
+// also move objects from their own frame loops, so the view draws every frame
+// while one is open.
+const sceneToolOpen = !!placement || editingLayers
+useEffect(() => {
+  renderGate.setContinuous(sceneToolOpen)
+  renderGate.request()
+})
 
 useImperativeHandle(ref, () => ({
   zoomToModel,

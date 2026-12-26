@@ -52,6 +52,56 @@ test('hidden 3D viewport skips project-load draws and draws on the first frame s
   await expect(canvas).toHaveAttribute('data-first-shown-clears', /^[1-9]\d*$/)
 })
 
+test('3D viewport draws when something changes and rests when nothing does', async ({ app, ui }) => {
+  await seedCamQuickOperationProject(app.page)
+  await ui.viewMenu.tab3d(app.page).click()
+  await expect(ui.viewport3d.overlay(app.page)).toHaveAttribute('data-model-triangles', /^[1-9]\d*$/)
+  const canvas = ui.viewport3d.canvas(app.page)
+  await canvas.evaluate((element) => {
+    const canvas = element as HTMLCanvasElement
+    const gl = canvas.getContext('webgl2')
+    if (!gl) throw new Error('3D viewport needs WebGL2 for the render regression')
+    const clear = gl.clear.bind(gl)
+    canvas.dataset.webglClears = '0'
+    gl.clear = (mask) => {
+      canvas.dataset.webglClears = String(Number(canvas.dataset.webglClears) + 1)
+      clear(mask)
+    }
+  })
+  const draws = async () => Number(await canvas.getAttribute('data-webgl-clears'))
+  /** Draws over the next 30 animation frames. */
+  const drawsWhileIdle = async () => {
+    const before = await draws()
+    await app.page.evaluate(() => new Promise<void>((resolve) => {
+      let left = 30
+      const next = () => { left -= 1; if (left > 0) requestAnimationFrame(next); else resolve() }
+      requestAnimationFrame(next)
+    }))
+    return await draws() - before
+  }
+  await expect.poll(drawsWhileIdle).toBe(0)
+
+  // The camera.
+  let before = await draws()
+  await canvas.hover()
+  await app.page.mouse.wheel(0, 120)
+  await expect.poll(draws).toBeGreaterThan(before)
+  await expect.poll(drawsWhileIdle).toBe(0)
+
+  // The shared light, which is stored outside the 3D view.
+  before = await draws()
+  await ui.viewport3d.overlay(app.page).getByRole('button', { name: 'Light' }).click()
+  await app.page.getByTestId('light-exposure').press('ArrowRight')
+  await expect.poll(draws).toBeGreaterThan(before)
+  await expect.poll(drawsWhileIdle).toBe(0)
+
+  // The canvas size.
+  before = await draws()
+  await app.page.setViewportSize({ width: 1300, height: 800 })
+  await expect.poll(draws).toBeGreaterThan(before)
+  await expect.poll(drawsWhileIdle).toBe(0)
+})
+
 /**
  * View-preset dropdown smoke test (issue #243).
  *
