@@ -32,6 +32,7 @@ import {
   type ImportGeometryMode,
   type ImportInspection,
   type ImportSourceType,
+  stripFileExtension,
 } from '../../import'
 import { inspectStepFileUnits, type StepUnitInspection } from '../../import/stepUnits'
 import { StepImportError } from '../../import/stepProtocol'
@@ -46,6 +47,15 @@ import { readHeightImage, type HeightImage } from '../../import/heightImage/heig
 import { MAX_SAVED_PICTURE_BYTES } from '../../import/heightImage/savedHeightImage'
 import { HeightImageSection } from './HeightImageSection'
 import { EMPTY_HEIGHT_IMAGE_FORM, defaultHeightImageForm, heightImageErrorMessage, parseHeightImageForm } from './heightImageForm'
+import { traceImage, tracedShapes } from '../../import/trace/traceImage'
+import { PictureTraceSection } from './PictureTraceSection'
+import {
+  EMPTY_PICTURE_TRACE_FORM,
+  defaultPictureTraceForm,
+  parsePictureTraceForm,
+  pictureTraceErrorMessage,
+  pictureTraceOffset,
+} from './pictureTraceForm'
 import { importModelFile, type ModelImportFormat } from './importModelFile'
 import { camjImportWarnings } from './camjImportWarnings'
 import { vectricImportErrorMessage } from './vectricImportErrors'
@@ -171,6 +181,8 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
   const [geometryMode, setGeometryMode] = useState<ImportGeometryMode>('auto')
   const [stepTolerance, setStepTolerance] = useState(() => defaultStepTolerance(project.meta.units))
   const [heightImageForm, setHeightImageForm] = useState(EMPTY_HEIGHT_IMAGE_FORM)
+  const [pictureUse, setPictureUse] = useState<'trace' | 'relief'>('trace')
+  const [pictureTraceForm, setPictureTraceForm] = useState(EMPTY_PICTURE_TRACE_FORM)
   // The newest file choice: a picture is read asynchronously and must not replace a later one.
   const loadIdRef = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -271,6 +283,9 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
         },
       })
       setHeightImageForm(defaultHeightImageForm(image, project.stock, project.meta.units))
+      setPictureTraceForm(defaultPictureTraceForm(image, project.stock, project.meta.units))
+      // Only depth maps are saved with 16 bits; drawings and photos have 8.
+      setPictureUse(image.bitDepth > 8 ? 'relief' : 'trace')
       setSourceUnits(project.meta.units)
       setDialogError(null)
     } catch (error) {
@@ -409,6 +424,8 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
     setSelectedLayers(value ? new Set(loadedFile?.inspection.layers ?? []) : new Set())
   }
 
+  const tracing = Boolean(loadedFile?.heightImage) && pictureUse === 'trace'
+
   // ── import ────────────────────────────────────────────────────────────
   async function handleImport() {
     if (!loadedFile) {
@@ -422,7 +439,7 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
 
     // The model refuses a 3D model on the unrolled bar (issue #395). Show
     // that refusal where the dialog's other errors go, before doing any work.
-    if (isModelSourceType(loadedFile.sourceType) && activeFace(project) === 'around') {
+    if (isModelSourceType(loadedFile.sourceType) && !tracing && activeFace(project) === 'around') {
       setDialogError(td('dialogs.importGeometry.error.modelOnAround'))
       return
     }
@@ -479,6 +496,27 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
           window.alert(td(alertKey, { count: createdIds.length, warnings: mergeWarnings.join('\n') }))
         }
         setLoadingProgress(100)
+      } else if (tracing && loadedFile.heightImage) {
+        const { image } = loadedFile.heightImage
+        const settings = parsePictureTraceForm(pictureTraceForm)
+        const traced = traceImage(image, settings)
+        if (!traced.ok) {
+          setDialogError(pictureTraceErrorMessage(traced, td, languageTag))
+          setBusy(false)
+          return
+        }
+        const shapes = tracedShapes(
+          traced.outlines,
+          pictureTraceForm.use,
+          stripFileExtension(loadedFile.fileName),
+          pictureTraceOffset(image, settings.width, project.stock),
+        )
+        createdIds = importShapes({ fileName: loadedFile.fileName, sourceType: 'image', shapes, classified: shapes })
+        if (createdIds.length === 0) {
+          setDialogError(td('dialogs.importGeometry.error.noFeaturesImported'))
+          setBusy(false)
+          return
+        }
       } else if (isModelSourceType(loadedFile.sourceType)) {
         const heightImage = loadedFile.heightImage
         // A picture is already decoded, so there is no file left to parse.
@@ -700,6 +738,28 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
                 ) : null}
 
                 {loadedFile.heightImage ? (
+                  <label className="import-dialog__info-row">
+                    <span>{td('dialogs.importGeometry.pictureUse')}</span>
+                    <select
+                      value={pictureUse}
+                      onChange={(event) => setPictureUse(event.target.value === 'relief' ? 'relief' : 'trace')}
+                      data-testid="import-picture-use"
+                    >
+                      <option value="trace">{td('dialogs.importGeometry.pictureTrace')}</option>
+                      <option value="relief">{td('dialogs.importGeometry.pictureRelief')}</option>
+                    </select>
+                  </label>
+                ) : null}
+                {loadedFile.heightImage && tracing ? (
+                  <PictureTraceSection
+                    image={loadedFile.heightImage.image}
+                    previewUrl={loadedFile.heightImage.previewUrl}
+                    form={pictureTraceForm}
+                    units={project.meta.units}
+                    onChange={setPictureTraceForm}
+                  />
+                ) : null}
+                {loadedFile.heightImage && !tracing ? (
                   <HeightImageSection
                     image={loadedFile.heightImage.image}
                     previewUrl={loadedFile.heightImage.previewUrl}
@@ -708,7 +768,7 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
                     onChange={setHeightImageForm}
                   />
                 ) : null}
-                {loadedFile.heightImage && loadedFile.heightImage.bytes.byteLength > MAX_SAVED_PICTURE_BYTES ? (
+                {loadedFile.heightImage && !tracing && loadedFile.heightImage.bytes.byteLength > MAX_SAVED_PICTURE_BYTES ? (
                   <div className="import-dialog__field-note import-dialog__field-note--warn">
                     {td('dialogs.relief.notKept', { limit: MAX_SAVED_PICTURE_BYTES / (1024 * 1024) })}
                   </div>
