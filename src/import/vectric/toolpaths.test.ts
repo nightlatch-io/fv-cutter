@@ -23,7 +23,7 @@ import { circleProfile, newProject, polygonProfile, rectProfile, type FeatureFol
 import { syncFeatureTreeProject } from '../../store/helpers/normalize'
 import { CfbArchive, byteSliceSourceFromBytes } from './cfb'
 import { addVectricOperations, planVectricToolpaths, type VectricToolpathPlan } from './toolpathOperations'
-import { parseVectricToolpaths, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
+import { isToolpath, parseVectricToolpaths, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
 
 const PROFILED_GUID = 'e20c66e139c6b54ebb843e6e1d30c076'
 
@@ -88,6 +88,12 @@ test('reads the settings, tool and target of a real toolpath', async () => {
     className: 'mcEndMillTool', shape: 'flat_endmill', name: '', number: 1, inMm: false,
     diameter: 0.25, stepdown: 0.25, stepover: 0.1, feed: 260, plungeFeed: 260, rpm: 18000, vBitAngle: null,
   })
+})
+
+test('a further pass of a toolpath is not a toolpath of its own', () => {
+  assert.equal(isToolpath(new Map([['EditingDialog', '?']])), false)
+  assert.equal(isToolpath(new Map([['EditingDialog', 'uiVCarvingForm']])), true)
+  assert.equal(isToolpath(new Map([['EditingDialog', '?'], ['ToolpathType', 'Profile Outside']])), true)
 })
 
 test('damaged toolpath data never throws', async () => {

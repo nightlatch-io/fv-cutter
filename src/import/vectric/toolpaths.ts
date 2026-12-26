@@ -254,6 +254,15 @@ function text(settings: ReadonlyMap<string, VectricSetting>, key: string): strin
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * A toolpath that lifts between shapes can save each further pass as a record of
+ * its own, with a tool and moves but `?` for a dialog and no other setting. It
+ * belongs to the toolpath before it.
+ */
+export function isToolpath(settings: ReadonlyMap<string, VectricSetting>): boolean {
+  return settings.has('ToolpathType') || (settings.has('EditingDialog') && settings.get('EditingDialog') !== '?')
+}
+
 export function parseVectricToolpaths(
   bytes: Uint8Array,
   isEntity: (guidHex: string) => boolean,
@@ -263,7 +272,7 @@ export function parseVectricToolpaths(
   const tools = strings.flatMap((entry) => readTool(bytes, view, entry.end) ?? [])
   nameToolClasses(tools)
   const runs = findSettingsRuns(bytes, view, strings)
-    .filter(({ settings }) => settings.has('ToolpathType') || settings.has('EditingDialog'))
+    .filter(({ settings }) => isToolpath(settings))
 
   // A toolpath writes its name, tool, vectors and settings, then any sub-passes.
   const heads = runs.map((run, index) => {
