@@ -17,7 +17,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { HeightImageError } from '../../import/heightImage/errors'
-import { readHeightImage, type HeightImage } from '../../import/heightImage/heightImage'
+import { heightImagePreview, readHeightImage, type HeightImage } from '../../import/heightImage/heightImage'
 import { savedHeightImageBytes } from '../../import/heightImage/savedHeightImage'
 import { useI18n } from '../../i18n/i18nContext'
 import { useProjectStore } from '../../store/projectStore'
@@ -68,8 +68,9 @@ function EditReliefDialog({ featureId, onClose }: { featureId: string; onClose: 
       const bytes = saved ? savedHeightImageBytes(saved) : null
       if (!bytes) throw new HeightImageError({ code: 'unreadable' })
       const image = await readHeightImage(bytes)
+      const preview = await heightImagePreview(image, bytes)
       if (closed) return
-      previewUrl = URL.createObjectURL(new Blob([bytes]))
+      previewUrl = URL.createObjectURL(preview)
       setRelief({ image, previewUrl })
     }
     load().catch(() => {

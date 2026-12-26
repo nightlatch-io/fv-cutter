@@ -20,17 +20,20 @@ import type { HeightImage } from '../../import/heightImage/heightImage'
 import { heightImageLength } from '../../import/heightImage/heightImage'
 import {
   MAX_TRACED_SHAPES,
+  bestCutoff,
   suggestTrace,
   type TraceResult,
-  type TraceSettings,
   type TraceUse,
 } from '../../import/trace/traceImage'
+import type { PaletteColor } from '../../import/trace/traceColors'
+import { cropPicture, raiseContrast, type CropArea, type PictureTraceSettings, type TraceMode } from '../../import/trace/tracePicture'
 import type { dialogsEn } from '../../i18n/locales/en/dialogs'
 import type { MessageParams } from '../../i18n/catalog'
 import { getStockBounds, type Point, type Stock } from '../../types/project'
 import type { Units } from '../../utils/units'
 
 export interface PictureTraceForm {
+  mode: TraceMode
   use: TraceUse
   /** Percent, 1 to 99. */
   threshold: number
@@ -38,24 +41,74 @@ export interface PictureTraceForm {
   invert: boolean
   smallest: string
   width: string
+  contrast: number
+  crop: CropArea | null
+  /** Null is as many as the picture seems to have. */
+  colors: number | null
+  /** Null leaves out only the background. */
+  skipped: readonly string[] | null
 }
 
-export const EMPTY_PICTURE_TRACE_FORM: PictureTraceForm = { use: 'carve', threshold: 50, smoothing: 2, invert: false, smallest: '0', width: '' }
+export const EMPTY_PICTURE_TRACE_FORM: PictureTraceForm = {
+  mode: 'shapes', use: 'carve', threshold: 50, smoothing: 2, invert: false, smallest: '0', width: '',
+  contrast: 0, crop: null, colors: null, skipped: null,
+}
 
 const percent = (threshold: number): number => Math.min(99, Math.max(1, Math.round(threshold * 100)))
 
-/** The picture's own best cutoff, at nine tenths of the largest size that fits the stock. */
-export function defaultPictureTraceForm(image: HeightImage, stock: Stock, units: Units): PictureTraceForm {
+/** Nine tenths of the largest width that fits the stock. */
+function fittingWidth(image: Pick<HeightImage, 'width' | 'height'>, stock: Stock, units: Units): string {
   const bounds = getStockBounds(stock)
   const width = 0.9 * Math.min(bounds.maxX - bounds.minX, (bounds.maxY - bounds.minY) / heightImageLength(image, 1))
+  return String(Number(width.toFixed(units === 'inch' ? 2 : 1)))
+}
+
+/** The picture's own best cutoff, at a size that fits the stock. */
+export function defaultPictureTraceForm(image: HeightImage, stock: Stock, units: Units): PictureTraceForm {
   const { threshold, invert } = suggestTrace(image)
   return {
     ...EMPTY_PICTURE_TRACE_FORM,
     threshold: percent(threshold),
     invert,
     smallest: units === 'inch' ? '0.04' : '1',
-    width: String(Number(width.toFixed(units === 'inch' ? 2 : 1))),
+    width: fittingWidth(image, stock, units),
   }
+}
+
+export function changeTraceMode(form: PictureTraceForm, mode: TraceMode): PictureTraceForm {
+  return { ...form, mode }
+}
+
+/** `area` is part of what the form shows now; null brings the whole picture back. */
+export function changeCrop(image: HeightImage, form: PictureTraceForm, area: CropArea | null, stock: Stock, units: Units): PictureTraceForm {
+  const shown = form.crop ?? { x: 0, y: 0, width: 1, height: 1 }
+  const crop = area && {
+    x: shown.x + area.x * shown.width,
+    y: shown.y + area.y * shown.height,
+    width: area.width * shown.width,
+    height: area.height * shown.height,
+  }
+  return { ...form, crop, skipped: null, width: fittingWidth(cropPicture(image, crop), stock, units) }
+}
+
+/** Contrast changes every level, so the cutoff is looked for again. */
+export function changeContrast(image: HeightImage, form: PictureTraceForm, contrast: number): PictureTraceForm {
+  const clear = raiseContrast(cropPicture(image, form.crop), contrast, form.invert)
+  return { ...form, contrast, threshold: percent(bestCutoff(clear, form.invert)) }
+}
+
+/** Another number of colors gives other colors, so a choice among the old ones ends. */
+export function changeColorCount(form: PictureTraceForm, colors: number): PictureTraceForm {
+  return { ...form, colors, skipped: null }
+}
+
+export function skippedColors(form: PictureTraceForm, palette: readonly PaletteColor[]): readonly string[] {
+  return form.skipped ?? palette.filter(({ background }) => background).map(({ color }) => color)
+}
+
+export function toggleColor(form: PictureTraceForm, palette: readonly PaletteColor[], color: string): PictureTraceForm {
+  const skipped = skippedColors(form, palette)
+  return { ...form, skipped: skipped.includes(color) ? skipped.filter((other) => other !== color) : [...skipped, color] }
 }
 
 /** The other side of the same boundary: what was unmarked becomes marked. */
@@ -63,9 +116,14 @@ export function invertPictureTrace(form: PictureTraceForm, invert: boolean): Pic
   return invert === form.invert ? form : { ...form, invert, threshold: 100 - form.threshold }
 }
 
-export function parsePictureTraceForm(form: PictureTraceForm): TraceSettings {
+export function parsePictureTraceForm(form: PictureTraceForm): PictureTraceSettings {
   const number = (text: string): number => (text.trim() === '' ? Number.NaN : Number(text))
   return {
+    mode: form.mode,
+    contrast: form.contrast,
+    crop: form.crop,
+    colors: form.colors,
+    skipped: form.skipped,
     threshold: form.threshold / 100,
     invert: form.invert,
     smoothing: form.smoothing,
@@ -74,12 +132,12 @@ export function parsePictureTraceForm(form: PictureTraceForm): TraceSettings {
   }
 }
 
-/** Where the picture's top left corner goes to centre it on the stock. */
-export function pictureTraceOffset(image: HeightImage, width: number, stock: Stock): Point {
+/** Where the top left corner of what is traced goes to centre it on the stock. */
+export function pictureTraceOffset(image: HeightImage, { crop, width }: Pick<PictureTraceSettings, 'crop' | 'width'>, stock: Stock): Point {
   const bounds = getStockBounds(stock)
   return {
     x: (bounds.minX + bounds.maxX - width) / 2,
-    y: (bounds.minY + bounds.maxY - heightImageLength(image, width)) / 2,
+    y: (bounds.minY + bounds.maxY - heightImageLength(cropPicture(image, crop), width)) / 2,
   }
 }
 
@@ -87,12 +145,13 @@ export function pictureTraceErrorMessage(
   result: Extract<TraceResult, { ok: false }>,
   t: (key: keyof typeof dialogsEn, params?: MessageParams) => string,
   languageTag: string,
+  mode: TraceMode,
 ): string {
   switch (result.reason) {
     case 'invalid-size':
       return t('dialogs.importGeometry.error.traceSize')
     case 'empty':
-      return t('dialogs.importGeometry.error.traceEmpty')
+      return t(mode === 'colors' ? 'dialogs.importGeometry.error.traceEmptyColors' : 'dialogs.importGeometry.error.traceEmpty')
     case 'too-many':
       return t('dialogs.importGeometry.error.traceTooMany', {
         count: result.count.toLocaleString(languageTag),

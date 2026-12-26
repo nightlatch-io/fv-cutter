@@ -211,6 +211,44 @@ function sharpCorner(points: Point[], corner: number, reach: number): Point | nu
   return distance(meeting, points[corner]) <= ROUNDED ? meeting : null
 }
 
+/** Points at an even spacing along an open line, both ends kept. */
+function resampleOpen(points: Point[], spacing: number): Point[] {
+  let total = 0
+  for (let i = 1; i < points.length; i += 1) total += distance(points[i - 1], points[i])
+  const count = Math.max(1, Math.round(total / spacing))
+  const out: Point[] = [points[0]]
+  let walked = 0
+  for (let i = 1; i < points.length; i += 1) {
+    const length = distance(points[i - 1], points[i])
+    while (out.length < count && (out.length * total) / count < walked + length) {
+      out.push(along(points[i - 1], unit(sub(points[i], points[i - 1])), (out.length * total) / count - walked))
+    }
+    walked += length
+  }
+  out.push(points[points.length - 1])
+  return out
+}
+
+/** An open line as an open profile that starts and ends where the line does. */
+export function fitOpenLine(line: Point[], options: FitOptions): SketchProfile {
+  const points = resampleOpen(line, 1)
+  const last = points.length - 1
+  const reach = Math.max(2, Math.round(options.cornerReach))
+  // A turn needs its full reach on both sides, or it would wrap round to the other end.
+  const corners = findCorners(points, reach, options.cornerAngle).filter((i) => i >= reach + ROUNDED && i <= last - reach - ROUNDED)
+  const stops = [0, ...corners, last]
+  const at = stops.map((stop, i) => (i > 0 && i < stops.length - 1 ? sharpCorner(points, stop, reach) ?? points[stop] : points[stop]))
+  const segments: Segment[] = []
+  for (let i = 0; i + 1 < stops.length; i += 1) {
+    const [first, end] = [stops[i], stops[i + 1]]
+    const skip = (corner: boolean): number => (corner && end - first > ROUNDED * 2 + 2 ? ROUNDED - 1 : 0)
+    const run = [at[i], ...points.slice(first + 1 + skip(i > 0), end - skip(i + 2 < stops.length)), at[i + 1]]
+    const look = Math.min(3, run.length - 1)
+    fitRun(run, 0, run.length - 1, unit(sub(run[look], run[0])), unit(sub(run[run.length - 1 - look], run[run.length - 1])), options, segments)
+  }
+  return { start: { ...points[0] }, segments, closed: false }
+}
+
 /** A closed outline (its last point joins its first) as a closed profile. */
 export function fitClosedOutline(outline: Point[], options: FitOptions): SketchProfile {
   // One sample per outline unit: outlines come from a pixel grid.

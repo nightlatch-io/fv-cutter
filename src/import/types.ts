@@ -20,7 +20,9 @@ import type { Units } from '../utils/units'
 export type ImportSourceType = 'svg' | 'dxf' | 'stl' | 'obj' | 'step' | '3dclip' | 'camj' | 'image'
 
 /** Accepted file extensions; `stp` is the other spelling of `step`. Pictures are read as height images. */
-export const SUPPORTED_IMPORT_EXTENSIONS = ['svg', 'dxf', 'stl', 'obj', 'step', 'stp', '3dclip', 'camj', 'png', 'jpg', 'jpeg'] as const
+export const SUPPORTED_IMPORT_EXTENSIONS = ['svg', 'dxf', 'stl', 'obj', 'step', 'stp', '3dclip', 'camj', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff'] as const
+
+const PICTURE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff']
 
 export type ImportExtension = typeof SUPPORTED_IMPORT_EXTENSIONS[number]
 
@@ -35,6 +37,10 @@ export const IMPORT_FILE_TYPES: readonly { label: string; extensions: readonly I
   { label: '.camj', extensions: ['camj'] },
   { label: 'PNG', extensions: ['png'] },
   { label: 'JPG', extensions: ['jpg', 'jpeg'] },
+  { label: 'BMP', extensions: ['bmp'] },
+  { label: 'GIF', extensions: ['gif'] },
+  { label: 'WEBP', extensions: ['webp'] },
+  { label: 'TIF', extensions: ['tif', 'tiff'] },
 ]
 
 /** Extensions the picker shows for the ticked types; none ticked means every supported one. */
@@ -117,8 +123,8 @@ export function detectImportSourceType(fileName: string): ImportSourceType | nul
   for (const ext of SUPPORTED_IMPORT_EXTENSIONS) {
     if (!lowerName.endsWith('.' + ext)) continue
     if (ext === 'stp') return 'step'
-    if (ext === 'png' || ext === 'jpg' || ext === 'jpeg') return 'image'
-    return ext
+    if (PICTURE_EXTENSIONS.includes(ext)) return 'image'
+    return ext as ImportSourceType
   }
   return null
 }

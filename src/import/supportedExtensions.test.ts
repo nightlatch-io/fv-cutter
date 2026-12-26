@@ -32,8 +32,8 @@ function assert(cond: boolean, msg: string): void {
 // ── Constants ──
 
 assert(
-  SUPPORTED_IMPORT_EXTENSIONS.length === 11,
-  'SUPPORTED_IMPORT_EXTENSIONS has 11 entries'
+  SUPPORTED_IMPORT_EXTENSIONS.length === 16,
+  'SUPPORTED_IMPORT_EXTENSIONS has 16 entries'
 )
 assert(
   SUPPORTED_IMPORT_EXTENSIONS[0] === 'svg' &&
@@ -46,14 +46,15 @@ assert(
   SUPPORTED_IMPORT_EXTENSIONS[7] === 'camj' &&
   SUPPORTED_IMPORT_EXTENSIONS[8] === 'png' &&
   SUPPORTED_IMPORT_EXTENSIONS[9] === 'jpg' &&
-  SUPPORTED_IMPORT_EXTENSIONS[10] === 'jpeg',
-  'SUPPORTED_IMPORT_EXTENSIONS contains svg,dxf,stl,obj,step,stp,3dclip,camj,png,jpg,jpeg in order'
+  SUPPORTED_IMPORT_EXTENSIONS[10] === 'jpeg' &&
+  SUPPORTED_IMPORT_EXTENSIONS.slice(11).join() === 'bmp,gif,webp,tif,tiff',
+  'SUPPORTED_IMPORT_EXTENSIONS contains svg,dxf,stl,obj,step,stp,3dclip,camj,png,jpg,jpeg,bmp,gif,webp,tif,tiff in order'
 )
 
 // The browser accept list and the desktop picker filter both derive from this.
 assert(
-  importAccept(importPickerExtensions([])) === '.svg,.dxf,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg',
-  'nothing ticked accepts .svg,.dxf,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg'
+  importAccept(importPickerExtensions([])) === '.svg,.dxf,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff',
+  'nothing ticked accepts .svg,.dxf,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff'
 )
 
 // ── File type checkboxes (issue #1513) ──
@@ -88,6 +89,8 @@ assert(detectImportSourceType('depth.png') === 'image', 'depth.png → image')
 assert(detectImportSourceType('depth.jpg') === 'image', 'depth.jpg → image')
 assert(detectImportSourceType('DEPTH.JPEG') === 'image', 'DEPTH.JPEG → image')
 
+for (const name of ['a.bmp', 'a.gif', 'a.webp', 'a.tif', 'a.TIFF']) assert(detectImportSourceType(name) === 'image', `${name} → image`)
+
 // Case-insensitive
 assert(detectImportSourceType('PART.SVG') === 'svg', 'PART.SVG → svg')
 assert(detectImportSourceType('Model.StL') === 'stl', 'Model.StL → stl')
@@ -95,7 +98,7 @@ assert(detectImportSourceType('BRACKET.STP') === 'step', 'BRACKET.STP → step')
 assert(detectImportSourceType('Rosette.3dClip') === '3dclip', 'Rosette.3dClip → 3dclip')
 
 // Rejected extensions
-assert(detectImportSourceType('image.gif') === null, 'image.gif → null')
+assert(detectImportSourceType('image.psd') === null, 'image.psd → null')
 assert(detectImportSourceType('doc.txt') === null, 'doc.txt → null')
 assert(detectImportSourceType('nofile') === null, 'no extension → null')
 assert(detectImportSourceType('') === null, 'empty → null')

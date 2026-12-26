@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { RELEASES_URL, SITE_URL } from '../projectLinks'
 import { translate } from '../i18n/store'
 
 export function formatError(error: unknown, info?: string): string {
@@ -57,8 +58,8 @@ export function renderErrorHTML(error: unknown, info?: string): string {
         </details>
         <div class="app-error-actions">
           <button type="button" onclick="window.location.reload()">${translate('viewport.error.reload')}</button>
-          <a href="https://purecutcnc.github.io/downloads.html">${translate('viewport.error.desktopDownloads')}</a>
-          <a href="https://purecutcnc.github.io/">${translate('viewport.error.projectWebsite')}</a>
+          <a href="${RELEASES_URL}">${translate('viewport.error.desktopDownloads')}</a>
+          <a href="${SITE_URL}">${translate('viewport.error.projectWebsite')}</a>
         </div>
       </div>
     </main>

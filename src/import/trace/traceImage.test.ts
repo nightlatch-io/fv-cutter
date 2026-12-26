@@ -24,30 +24,7 @@
 import { flattenProfile } from '../../engine/toolpaths/geometry'
 import { getProfileBounds, type SketchProfile } from '../../types/project'
 import { suggestTrace, traceImage, tracedShapes, type TraceImage, type TracedOutline, type TraceSettings } from './traceImage'
-
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(`Assertion failed: ${message}`)
-}
-
-function near(actual: number, expected: number, tolerance: number, message: string): void {
-  assert(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
-}
-
-/** Grey level per sample; `cover` is how much of a sample is dark, taken from 4 × 4 points. */
-function picture(cols: number, rows: number, dark: (x: number, y: number) => boolean, antialias = true): TraceImage {
-  const gray = new Float32Array(cols * rows)
-  const steps = antialias ? 4 : 1
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < cols; x += 1) {
-      let cover = 0
-      for (let i = 0; i < steps * steps; i += 1) {
-        if (dark(x + ((i % steps) + 0.5) / steps, y + (Math.floor(i / steps) + 0.5) / steps)) cover += 1
-      }
-      gray[y * cols + x] = 1 - cover / (steps * steps)
-    }
-  }
-  return { width: cols, height: rows, cols, rows, gray, alpha: null }
-}
+import { assert, near, picture } from './traceFixtures'
 
 function trace(image: TraceImage, patch: Partial<TraceSettings> = {}): TracedOutline[] {
   const result = traceImage(image, { ...suggestTrace(image), smoothing: 2, smallest: 0, width: image.cols, ...patch })

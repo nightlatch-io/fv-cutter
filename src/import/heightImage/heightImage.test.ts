@@ -23,6 +23,7 @@
 
 import { pngFile, type PngFixture } from '../../test/pngFixtures'
 import { HeightImageError, type HeightImageErrorCode } from './errors'
+import { tiffFile } from '../../test/tiffFixtures'
 import { MAX_GRID_SIDE, heightImageGrid, readHeightImage, type HeightImageSettings } from './heightImage'
 import { meshHeightImage } from './heightImageMesh'
 import { decodePng } from './png'
@@ -140,6 +141,43 @@ const max = (bits: number): number => 2 ** bits - 1
     width: 8, height: 8, bitDepth: 8, colorType: 2, pixel: (x) => [200, x * 10, 40],
   }).buffer)
   assert(colored.colored, 'a colour picture is flagged')
+  assert(colored.rgb && [...colored.rgb.subarray(3, 6)].join() === '200,10,40', 'its colors are kept for tracing')
+}
+
+// ── TIFF: 16 bits kept in either byte order, color, opacity, refusals ───
+{
+  for (const bigEndian of [false, true]) {
+    const image = await readHeightImage(tiffFile({
+      width: 64, height: 4, bitDepth: 16, photometric: 1, bigEndian, pixel: (x) => [30000 + x],
+    }).buffer)
+    assert(image.bitDepth === 16 && image.alpha === null, 'a 16-bit TIFF is reported as such')
+    near(image.gray[0], 30000 / 65535, 1e-6, 'its level')
+    assert(new Set(image.gray.subarray(0, 64)).size === 64, 'neighbouring 16-bit TIFF levels stay different')
+  }
+  const reversed = await readHeightImage(tiffFile({ width: 4, height: 4, bitDepth: 16, photometric: 0, pixel: () => [65535] }).buffer)
+  near(reversed.gray[0], 0, 1e-6, 'white is zero')
+
+  const color = await readHeightImage(tiffFile({ width: 6, height: 4, bitDepth: 8, photometric: 2, pixel: (x) => [200, x, 40] }).buffer)
+  assert(color.colored && color.bitDepth === 8, 'an RGB TIFF')
+  assert(color.rgb && [...color.rgb.subarray(3, 6)].join() === '200,1,40', 'its colors')
+
+  const rgba = (extra: 0 | 1 | 2, pixel: number[]) => readHeightImage(
+    tiffFile({ width: 4, height: 4, bitDepth: 8, photometric: 2, extra, pixel: () => pixel }).buffer,
+  )
+  const plain = await rgba(2, [200, 100, 40, 128])
+  near(plain.alpha?.[0] ?? 1, 128 / 255, 1e-6, 'opacity')
+  const premultiplied = await rgba(1, [100, 50, 20, 128])
+  assert(premultiplied.rgb && Math.abs(premultiplied.rgb[0] - 199) <= 1, 'premultiplied color is restored')
+  assert((await rgba(0, [200, 100, 40, 0])).alpha === null, 'a fourth channel that is not opacity hides nothing')
+
+  const file = tiffFile({ width: 40, height: 40, bitDepth: 8, photometric: 1, pixel: () => [9] })
+  await rejects(() => readHeightImage(file.slice(0, 60).buffer), 'unreadable', 'a TIFF cut short')
+  await rejects(() => readHeightImage(tiffFile({ width: 4, height: 4, bitDepth: 8, photometric: 2, planar: true, pixel: () => [1, 2, 3] }).buffer), 'unreadable', 'separate color planes')
+  await rejects(() => readHeightImage(file.slice(0, file.length - 400).buffer), 'unreadable', 'a TIFF with part of its picture missing')
+  const huge = tiffFile({ width: 4, height: 4, bitDepth: 8, photometric: 1, pixel: () => [1] })
+  new DataView(huge.buffer).setUint32(18, 60_000, true)
+  new DataView(huge.buffer).setUint32(30, 60_000, true)
+  await rejects(() => readHeightImage(huge.buffer), 'too-large', 'a TIFF over the size limit is refused before decoding')
 }
 
 // ── Files that cannot be read ───────────────────────────────────────────

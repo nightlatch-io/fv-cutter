@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { RELEASES_URL, SITE_URL } from '../projectLinks'
 import { useI18n } from '../i18n/i18nContext'
 import { formatError } from './errorFormat'
 
@@ -39,8 +40,8 @@ export function ErrorScreen({ error, info }: ErrorScreenProps) {
           <button type="button" onClick={() => window.location.reload()}>
             {t('viewport.error.reload')}
           </button>
-          <a href="https://purecutcnc.github.io/downloads.html">{t('viewport.error.desktopDownloads')}</a>
-          <a href="https://purecutcnc.github.io/">{t('viewport.error.projectWebsite')}</a>
+          <a href={RELEASES_URL}>{t('viewport.error.desktopDownloads')}</a>
+          <a href={SITE_URL}>{t('viewport.error.projectWebsite')}</a>
         </div>
       </div>
     </main>
