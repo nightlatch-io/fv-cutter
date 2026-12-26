@@ -18,7 +18,7 @@ import ClipperLib from 'clipper-lib'
 import { createCurveClipper } from './curveChordEvidence'
 import type { ToolpathWarning } from './warningCodes'
 import type { Operation, OperationKind, Project, SketchFeature } from '../../types/project'
-import { getEffectiveStockProfile, rectProfile } from '../../types/project'
+import { getEffectiveStockProfile, getProfileBounds, rectProfile } from '../../types/project'
 import { expandFeatureGeometry, featureHasClosedGeometry, featureHasShapeWithOperation } from '../../text'
 import { resolveProject, type ResolvedProject } from '../../store/helpers/resolveFeatures'
 import type {
@@ -404,10 +404,12 @@ export const NON_TARGET_SUBTRACT_GAP_TOLERANCE = 1e-6
 
 /** One feature the fold has reached: its footprint, its Z span, and the footprint's piece count. */
 interface FoldReachEntry {
-  path: ClipperPath
+  readonly path: ClipperPath
+  /** A box that certainly holds the footprint, to skip contact tests between distant features. */
+  reach: { minX: number, maxX: number, minY: number, maxY: number }
   span: Pick<ResolvedFeatureZSpan, 'min' | 'max'>
   /** Outer pieces of the footprint, so a contact test is one union rather than three. */
-  components: number
+  readonly components: number
 }
 
 /** A non-target subtract under consideration: a reach entry plus the feature it came from. */
@@ -417,8 +419,30 @@ interface FoldCandidate extends FoldReachEntry {
 }
 
 function foldReachEntry(feature: SketchFeature, span: Pick<ResolvedFeatureZSpan, 'min' | 'max'>): FoldReachEntry {
-  const path = flattenFeatureToClipperPath(feature)
-  return { path, span, components: connectedComponentCount(unionPaths([path])) }
+  // The bounds are read off sampled curves, which can fall short of the curve by
+  // a small share of its size. The margin covers that many times over.
+  const { minX, maxX, minY, maxY } = getProfileBounds(feature.sketch.profile)
+  const margin = Math.hypot(maxX - minX, maxY - minY) * 0.1 + 10 / DEFAULT_CLIPPER_SCALE
+  // Both are only needed near a target, and a sheet can hold hundreds of holes
+  // that are each routed as their own target.
+  let path: ClipperPath | undefined
+  let components: number | undefined
+  return {
+    span,
+    reach: { minX: minX - margin, maxX: maxX + margin, minY: minY - margin, maxY: maxY + margin },
+    get path() {
+      path ??= flattenFeatureToClipperPath(feature)
+      return path
+    },
+    get components() {
+      components ??= connectedComponentCount(unionPaths([this.path]))
+      return components
+    },
+  }
+}
+
+function reachesOverlap({ reach: a }: FoldReachEntry, { reach: b }: FoldReachEntry): boolean {
+  return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY
 }
 
 /** Do two Z spans overlap, or abut within {@link NON_TARGET_SUBTRACT_GAP_TOLERANCE}? */
@@ -443,6 +467,7 @@ function spansTouchInZ(
 function joinsFold(reached: readonly FoldReachEntry[], candidate: FoldReachEntry): boolean {
   return reached.some((entry) => (
     spansTouchInZ(candidate.span, entry.span)
+    && reachesOverlap(candidate, entry)
     && connectedComponentCount(unionPaths([entry.path, candidate.path])) < entry.components + candidate.components
   ))
 }
@@ -471,7 +496,8 @@ function discoverNonTargetSubtracts(
     .filter((feature) => featureHasClosedGeometry(feature))
     .map((feature): FoldCandidate => {
       const span = resolveFeatureZSpan(project, feature)
-      return { ...foldReachEntry(feature, span), feature, span }
+      // Assigned, not spread: a spread would work the footprint out at once.
+      return Object.assign(foldReachEntry(feature, span), { feature, span })
     })
 
   // Qualification is transitive (#751 §3). A subtract reaching the target only

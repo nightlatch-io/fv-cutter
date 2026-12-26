@@ -19,7 +19,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { computeOperationToolpath } from '../../engine/toolpaths/generateOperation'
 import { projectWithFeatures } from '../../test/projectFixtures'
-import { newProject, polygonProfile, rectProfile, type Project, type SketchFeature } from '../../types/project'
+import { circleProfile, newProject, polygonProfile, rectProfile, type FeatureFolder, type Project, type SketchFeature } from '../../types/project'
+import { syncFeatureTreeProject } from '../../store/helpers/normalize'
 import { CfbArchive, byteSliceSourceFromBytes } from './cfb'
 import { addVectricOperations, planVectricToolpaths, type VectricToolpathPlan } from './toolpathOperations'
 import { parseVectricToolpaths, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
@@ -52,19 +53,20 @@ function square(id: string, x: number, y: number, size: number): SketchFeature {
 }
 
 /** Runs both steps on a 10 x 10 x 1 inch board; each shape's GUID equals its id. */
-function convert(shapes: SketchFeature[], toolpaths: VectricToolpath[]): { plan: VectricToolpathPlan; project: Project } {
+function convert(shapes: SketchFeature[], toolpaths: VectricToolpath[], models: SketchFeature[] = [], folders: FeatureFolder[] = []): { plan: VectricToolpathPlan; project: Project } {
   const base = newProject('t', 'inch')
   const stock = { ...base.stock, profile: rectProfile(0, 0, 10, 10), thickness: 1 }
   const plan = planVectricToolpaths({
     toolpaths,
     features: shapes,
     featureIdsByEntity: new Map(shapes.map(({ id }) => [id, [id]])),
+    models,
     stock,
     unitScale: 1,
     idCounters: { folderSeq: 0, featureSeq: 100 },
   })
-  const project = { ...projectWithFeatures({ ...base, stock, tools: [], operations: [] }, plan.features), featureFolders: plan.folders }
-  return { plan, project: addVectricOperations(project, plan) }
+  const project = { ...projectWithFeatures({ ...base, stock, tools: [], operations: [] }, [...models, ...plan.features]), featureFolders: [...plan.folders, ...folders] }
+  return { plan, project: addVectricOperations(syncFeatureTreeProject(project), plan) }
 }
 
 const codes = (plan: VectricToolpathPlan) => plan.findings.map(({ code }) => code)
@@ -147,12 +149,106 @@ test('nested pocket shapes keep their islands', () => {
   assert.ok(cuts.every(({ to }) => !(to.x > 4 && to.x < 6 && to.y > 4 && to.y < 6)), 'the island must stay standing')
 })
 
+test('a pocket cuts when its shapes come in on their own layers', () => {
+  // Layers become folders, and the tree applies them in folder order.
+  const folders: FeatureFolder[] = ['pockets', 'cutout'].map((id) => ({ id, name: id, section: 'features', collapsed: true, grouped: false }))
+  const { project } = convert([{ ...square('hole', 4, 4, 2), folderId: 'pockets' }, { ...square('board', 1, 1, 8), folderId: 'cutout' }], [
+    toolpath('Pocket', 'Pocket', { _pkpdCutDepth: 0.25, _mctddNumPasses: 1 }, ['hole']),
+    toolpath('Cut out', 'Profile Outside', { _ppdCutDepth: 1, _mctddNumPasses: 4 }, ['board']),
+  ], [], folders)
+  assert.ok(Math.abs(lowestZ(project, 0) - 0.75) < 1e-6)
+})
+
+test('an outline inside a cut-out part is cut on its inner side', () => {
+  const { plan, project } = convert([square('window', 4, 4, 2), square('board', 1, 1, 8)], [
+    toolpath('Cut out', 'Profile Outside', { _ppdCutDepth: 0.5, _mctddNumPasses: 1 }, ['board', 'window']),
+  ])
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  assert.deepEqual(project.operations.map(({ kind }) => kind), ['edge_route_inside', 'edge_route_outside'], 'the window goes first, while the part is still held')
+  const xs = computeOperationToolpath(project, project.operations[0])!.result.moves.filter(({ kind }) => kind === 'cut').map(({ to }) => to.x)
+  assert.ok(Math.min(...xs) >= 4.125 - 1e-3 && Math.max(...xs) <= 5.875 + 1e-3)
+})
+
+test('drills circles and reports the other shapes', () => {
+  const hole: SketchFeature = { ...square('hole', 0, 0, 1), kind: 'circle' }
+  hole.sketch = { ...hole.sketch, profile: circleProfile(3, 3, 0.125) }
+  const { plan, project } = convert([hole, square('a', 5, 5, 1)], [
+    toolpath('Drill', 'DrillingToolpath', { _dpdStartDepth: 0, _dpdCutDepth: 0.5, _dpdPeckDrill: true }, ['hole', 'a']),
+  ])
+  assert.deepEqual(codes(plan), ['toolpaths-converted', 'toolpath-open-shapes'])
+  const [operation] = project.operations
+  assert.equal(operation.kind, 'drilling')
+  assert.equal(operation.drillType, 'peck')
+  assert.equal(operation.peckDepth, 0.125)
+  assert.equal(lowestZ(project, 0), 0.5)
+})
+
+test('reads the pocket settings of Aspire 11 and later', () => {
+  const settings = { ToolpathIndex: 0, _mtpkpdCutDepth: 0.25, _mtpkpdAllowance: 0.01, _mtpkpdDoRaster: true, _mtpkpdRasterAngle: 45, _mtpkptpdCutDirection: 1, _mctddNumPasses_Tool_1: 2 }
+  const { plan, project } = convert([square('a', 2, 2, 4)], [
+    toolpath('Pocket', 'Pocket', settings, ['a']),
+    toolpath('Pocket [2]', 'Pocket', { ...settings, ToolpathIndex: 1 }, ['a']),
+  ])
+  assert.deepEqual(plan.findings.map(({ code, params }) => [code, params?.name]), [['toolpaths-converted', undefined], ['toolpath-settings-omitted', 'Pocket [2]']])
+  const [operation] = project.operations
+  assert.equal(operation.stepdown, 0.125)
+  assert.equal(operation.stockToLeaveRadial, 0.01)
+  assert.equal(operation.pocketPattern, 'parallel')
+  assert.equal(operation.pocketAngle, 45)
+  assert.equal(operation.cutDirection, 'conventional')
+})
+
+test('the end mill that clears a V-carve stays clear of the sloped wall', () => {
+  const settings = { mcBaseToolpathName: 'Sign', _vcpdDoFlatBottom: true, _vcpdFlatDepth: 0.2 }
+  const { plan, project } = convert([square('a', 2, 2, 4)], [
+    toolpath('Sign', 'VCarveToolpath', settings, ['a'], V_BIT),
+    toolpath('Sign [Clear 1]', 'AreaClearToolpath', settings, ['a']),
+  ])
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  assert.deepEqual(project.operations.map(({ kind }) => kind), ['v_carve_medial', 'pocket'])
+  assert.equal(project.operations[1].stockToLeaveRadial, 0.11547)
+  const alone = convert([square('a', 2, 2, 4)], [toolpath('Sign [Clear 1]', 'AreaClearToolpath', settings, ['a'])])
+  assert.deepEqual(codes(alone.plan), ['toolpath-unsupported'], 'without the V-bit the slope is unknown')
+})
+
+const RELIEF: SketchFeature = { ...square('relief', 1.99, 2, 4), kind: 'stl', operation: 'model', z_top: 1, z_bottom: 0.4 }
+RELIEF.stl = { scale: 1, axisSwap: 'none', silhouettePaths: [[{ x: 1.99, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 6 }, { x: 1.99, y: 6 }]] }
+
+test('3D roughing and finishing target the relief inside their boundary', () => {
+  const relief = structuredClone(RELIEF)
+  const { plan, project } = convert([square('board', 2, 2, 4)], [
+    toolpath('Rough', 'RoughMachine', { _pkpdDoZLevelRoughing: true, _pkpdZLevelStrategy: 0, _pkpdRoughingAllowance: 0.02, _pkpdAllowance: 0.25 }, ['board']),
+    toolpath('Finish', 'FinishMachine', { _pkpdDoRaster: true, _pkpdRasterAngle: 90, _pkpdAllowance: 0.1 }, ['board'], { ...END_MILL, className: 'mcBallNoseTool', shape: 'ball_endmill' }),
+    toolpath('Cut out', 'Profile Outside', { _ppdCutDepth: 1, _mctddNumPasses: 4 }, ['board']),
+  ], [relief])
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  const [rough, finish] = project.operations
+  assert.equal(rough.kind, 'rough_surface')
+  assert.equal(rough.stockToLeaveRadial, 0.02)
+  assert.equal(rough.stockToLeaveAxial, 0.02)
+  assert.equal(finish.kind, 'finish_surface')
+  assert.equal(finish.pocketAngle, 90)
+  assert.ok(rough.target.source === 'features' && rough.target.featureIds[0] === 'relief')
+  const area = plan.features.find(({ name }) => name === '3D area')
+  assert.equal(area?.operation, 'subtract')
+  assert.equal(area?.z_bottom, 0.4)
+  const edge = Math.min(...relief.stl!.silhouettePaths!.flat().map(({ x }) => x))
+  assert.ok(edge >= 2 && edge < 2.01, 'the rim of the relief outside the part is trimmed')
+})
+
+test('a cut that follows a 3D surface is reported, not cut flat', () => {
+  const settings = { _vcpdProjectToolpath: true, _vcpdDoFlatBottom: true, _vcpdFlatDepth: 0.1 }
+  const cut = [toolpath('Text', 'VCarveToolpath', settings, ['a'], V_BIT)]
+  assert.deepEqual(codes(convert([square('a', 2, 2, 1)], cut, [structuredClone(RELIEF)]).plan), ['toolpath-unsupported'])
+  assert.deepEqual(codes(convert([square('a', 2, 2, 1)], cut).plan), ['toolpaths-converted'])
+})
+
 test('what cannot be converted is reported, not guessed', () => {
   const open: SketchFeature = { ...square('open', 7, 7, 1) }
   const outline = polygonProfile([{ x: 7, y: 7 }, { x: 8, y: 7 }, { x: 8, y: 8 }])
   open.sketch = { ...open.sketch, profile: { ...outline, segments: outline.segments.slice(0, 2), closed: false } }
   const { plan, project } = convert([square('a', 2, 2, 4), open], [
-    toolpath('Holes', 'DrillingToolpath', { _dpdCutDepth: 1 }, ['a']),
+    toolpath('Engraving', 'QuickEngraveToolpath', { _qedCutDepth: 1 }, ['a']),
     toolpath('Open', 'Profile Outside', { _ppdCutDepth: 0.5 }, ['open']),
     toolpath('No tool', 'Profile Inside', { _ppdCutDepth: 0.5, _mctddNumPasses: 1 }, ['a'], { ...END_MILL, shape: null }),
     toolpath('Too deep', 'Profile Outside', { _ppdCutDepth: 3, _mctddNumPasses: 4 }, ['a']),

@@ -26,15 +26,23 @@
  */
 
 import { setupFace } from '../../engine/setupOrientation'
+import { DEFAULT_CLIPPER_SCALE, flattenProfile, fromClipperPath, normalizeWinding, toClipperPath } from '../../engine/toolpaths/geometry'
+import { calculateClipperArea, intersectClipperPaths, unionClipperPaths } from '../../engine/toolpaths/modelProtection'
+import { modelSilhouetteClipperPaths } from '../../engine/toolpaths/modelSection'
+import type { ClipperPath } from '../../engine/toolpaths/types'
 import { featureHasClosedGeometry } from '../../text'
+import { flattenFeatureToClipperPath, offsetClipperPaths } from '../../store/helpers/clipping'
 import { defaultOperationForTarget } from '../../store/helpers/operationDefaults'
-import { rectProfile, type FeatureFolder, type Operation, type OperationKind, type Project, type SketchFeature, type Stock, type Tool } from '../../types/project'
+import { polygonProfile, rectProfile, type Point, type FeatureFolder, type Operation, type OperationKind, type Project, type SketchFeature, type Stock, type Tool } from '../../types/project'
 import type { Units } from '../../utils/units'
-import { inferNestedSolidOperation, type SolidNestingProfile } from '../classifier'
 import type { ProjectConversionFinding } from '../projectImporters'
 import type { VectricSetting, VectricToolpath, VectricToolRecord } from './toolpaths'
 
-type CutRole = 'line' | 'add' | 'subtract'
+type CutRole = 'line' | 'add' | 'subtract' | 'region'
+
+/** Largest share of a relief that counts as an overhanging rim. */
+const MAX_RELIEF_RIM = 0.02
+const RIM_CLEARANCE_UNITS = 10
 
 interface CutSettings {
   kind: OperationKind
@@ -43,6 +51,15 @@ interface CutSettings {
   cutDepth: number
   patch: Partial<Operation>
   omitted: boolean
+  /** 3D cuts only: how far past the boundary shapes the tool centre goes, in inches. */
+  boundaryAllowance?: number
+}
+
+interface CutContext {
+  stockThicknessIn: number
+  unitScale: number
+  hasModels: boolean
+  siblings: readonly VectricToolpath[]
 }
 
 interface PlannedOperation {
@@ -82,6 +99,8 @@ function settingsPage(settings: ReadonlyMap<string, VectricSetting>, prefix: str
   }
 }
 
+type SettingsPage = ReturnType<typeof settingsPage>
+
 function has(settings: ReadonlyMap<string, VectricSetting>, prefix: string): boolean {
   return settings.has(`${prefix}CutDepth`) || settings.has(`${prefix}FlatDepth`)
 }
@@ -93,73 +112,200 @@ function profileKind(toolpath: VectricToolpath): OperationKind | null {
   return null
 }
 
-/** Null when FV cutter cannot import this kind of toolpath. */
-function cutSettings(toolpath: VectricToolpath, stockThicknessIn: number, unitScale: number): CutSettings | null {
-  const { settings } = toolpath
-  // A V-carve also saves the pocket page, for its flat areas, so test it first.
-  if (has(settings, '_vcpd')) {
-    const page = settingsPage(settings, '_vcpd')
-    const startDepth = page.inches('StartDepth')
-    const cutDepth = page.flag('DoFlatBottom') ? page.inches('FlatDepth') : stockThicknessIn - startDepth
+function baseName({ settings, name }: VectricToolpath): string {
+  const value = settings.get('mcBaseToolpathName')
+  return typeof value === 'string' && value ? value : name
+}
+
+/** Pass count of the depth list; Aspire 9 to 10 pockets number the lists by tool. */
+function passCount(settings: ReadonlyMap<string, VectricSetting>): number {
+  const value = settings.get('_mctddNumPasses') ?? settings.get('_mctddNumPasses_Tool_1')
+  return typeof value === 'number' && value >= 1 ? value : 0
+}
+
+/** Degrees of a ramp that drops `drop` over `length`, in the range the entry field accepts. */
+function rampAngle(drop: number, length: number): number {
+  return Number(Math.min(45, Math.max(0.1, (Math.atan(drop / length) * 180) / Math.PI)).toFixed(2))
+}
+
+function vCarveSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
+  const { stockThicknessIn, unitScale, hasModels, siblings } = context
+  const page = settingsPage(toolpath.settings, '_vcpd')
+  // Following a 3D surface has no equivalent, and a flat carve would cut at the wrong height.
+  if (page.flag('ProjectToolpath') && hasModels) return null
+  const startDepth = page.inches('StartDepth')
+  const flat = page.flag('DoFlatBottom')
+  const cutDepth = flat ? page.inches('FlatDepth') : stockThicknessIn - startDepth
+
+  if (/^areacleartoolpath$/i.test(toolpath.type)) {
+    // The end mill that clears the flat floor stays clear of the V-bit's sloped wall.
+    const bit = siblings.find((other) => other !== toolpath && other.tool?.shape === 'v_bit' && baseName(other) === baseName(toolpath))?.tool
+    if (!flat || !bit?.vBitAngle) return null
     return {
-      kind: 'v_carve_medial',
+      kind: 'pocket',
       startDepth,
       cutDepth,
-      patch: { maxCarveDepth: round(cutDepth * unitScale), clearFlatAreas: page.flag('DoFlatBottom') },
-      omitted: page.flag('ProjectToolpath'),
+      patch: {
+        ...pocketPattern(settingsPage(toolpath.settings, '_pkpd')),
+        stockToLeaveRadial: round(cutDepth * Math.tan((bit.vBitAngle * Math.PI) / 360) * unitScale),
+      },
+      omitted: false,
     }
   }
+  return {
+    kind: 'v_carve_medial',
+    startDepth,
+    cutDepth,
+    patch: { maxCarveDepth: round(cutDepth * unitScale), clearFlatAreas: flat },
+    omitted: false,
+  }
+}
 
-  const kind = has(settings, '_ppd') ? profileKind(toolpath) : null
-  if (has(settings, '_ppd') && !kind) return null
-  if (!kind && !has(settings, '_pkpd')) return null
+function pocketPattern(page: SettingsPage): Partial<Operation> {
+  const raster = page.flag('DoRaster')
+  return {
+    cutDirection: page.number('CutDirection') === 0 ? 'climb' : 'conventional',
+    pocketPattern: raster ? 'parallel' : 'offset',
+    pocketAngle: raster ? page.number('RasterAngle') : 0,
+  }
+}
 
-  const page = settingsPage(settings, kind ? '_ppd' : '_pkpd')
-  const startDepth = page.inches('StartDepth')
+function pocketSettings(toolpath: VectricToolpath, context: CutContext): CutSettings {
+  const { settings } = toolpath
+  const { unitScale, hasModels } = context
+  // Aspire 11 and later save pockets for several tools: shared settings plus a page for this tool.
+  const multiTool = has(settings, '_mtpkpd')
+  const page = settingsPage(settings, multiTool ? '_mtpkpd' : '_pkpd')
+  const toolPage = multiTool ? settingsPage(settings, '_mtpkptpd') : page
   const cutDepth = page.inches('CutDepth')
-  const passes = settingsPage(settings, '_mctdd').number('NumPasses')
+  const passes = passCount(settings)
+  const patch: Partial<Operation> = {
+    ...pocketPattern(page),
+    cutDirection: toolPage.number('CutDirection') === 0 ? 'climb' : 'conventional',
+  }
+  if (passes > 0) patch.stepdown = round((cutDepth / passes) * unitScale)
+  if (toolPage.flag('DoRamping') && toolPage.inches('RampDistance') > 0) {
+    patch.entryStrategy = 'ramp'
+    patch.entryRampAngle = rampAngle(passes > 0 ? cutDepth / passes : cutDepth, toolPage.inches('RampDistance'))
+  }
+  const allowance = page.inches('Allowance')
+  if (allowance > 0) patch.stockToLeaveRadial = round(allowance * unitScale)
+  const laterTool = multiTool && typeof settings.get('ToolpathIndex') === 'number' && settings.get('ToolpathIndex') !== 0
+  return {
+    kind: 'pocket',
+    startDepth: page.inches('StartDepth'),
+    cutDepth,
+    patch,
+    omitted: allowance < 0 || laterTool || (page.flag('ProjectToolpath') && hasModels),
+  }
+}
+
+function drillSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
+  const page = settingsPage(toolpath.settings, '_dpd')
+  if (page.flag('ProjectToolpath') && context.hasModels) return null
+  const peck = page.flag('PeckDrill') && (toolpath.tool?.stepdown ?? 0) > 0
+  const dwell = page.flag('UseDwell') && page.number('DwellTime') > 0
+  const toolToInch = toolpath.tool?.inMm ? 1 / 25.4 : 1
+  return {
+    kind: 'drilling',
+    startDepth: page.inches('StartDepth'),
+    cutDepth: page.inches('CutDepth'),
+    patch: peck
+      ? { drillType: 'peck', peckDepth: round(toolpath.tool!.stepdown * toolToInch * context.unitScale) }
+      : dwell ? { drillType: 'dwell', dwellTime: page.number('DwellTime') } : { drillType: 'simple' },
+    omitted: peck && dwell,
+  }
+}
+
+function profileSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
+  const { settings } = toolpath
+  const { unitScale, hasModels } = context
+  const kind = profileKind(toolpath)
+  if (!kind) return null
+  const page = settingsPage(settings, '_ppd')
+  if (page.flag('ProjectToolpath') && hasModels) return null
+  const cutDepth = page.inches('CutDepth')
+  const passes = passCount(settings)
   const ramp = settingsPage(settings, '_mcrd')
   const lead = settingsPage(settings, '_mcld')
   const allowance = page.inches('Allowance')
   const patch: Partial<Operation> = {
     cutDirection: page.number('CutDirection') === 0 ? 'climb' : 'conventional',
   }
-  const stepIn = passes >= 1 ? cutDepth / passes : 0
+  const stepIn = passes > 0 ? cutDepth / passes : 0
   if (stepIn > 0) patch.stepdown = round(stepIn * unitScale)
-  let omitted = page.flag('ProjectToolpath') || lead.flag('DoRamping') || lead.flag('DoLeadOut')
+  let omitted = lead.flag('DoRamping') || lead.flag('DoLeadOut')
 
   if (kind === 'follow_line') {
     patch.carveDepth = round(cutDepth * unitScale)
     patch.maxCarveDepth = patch.carveDepth
-    omitted ||= allowance !== 0
+    omitted ||= allowance !== 0 || ramp.flag('DoRamping')
   } else {
     if (allowance >= 0) patch.stockToLeaveRadial = round(allowance * unitScale)
     else omitted = true
-  }
-  if (kind === 'edge_route_inside' || kind === 'edge_route_outside') {
     patch.entryStrategy = 'plunge'
     if (ramp.flag('DoRamping')) {
       // Constraint 0 is a ramp of fixed length, otherwise of fixed angle.
-      const angle = ramp.number('RampingConstraint') === 0 && ramp.inches('RampingDistance') > 0 && stepIn > 0
-        ? (Math.atan(stepIn / ramp.inches('RampingDistance')) * 180) / Math.PI
-        : ramp.number('RampingAngle')
-      if (angle > 0) {
+      const length = ramp.number('RampingConstraint') === 0 ? ramp.inches('RampingDistance') : 0
+      const degrees = length > 0 && stepIn > 0 ? rampAngle(stepIn, length) : Math.min(45, ramp.number('RampingAngle'))
+      if (degrees > 0) {
         patch.entryStrategy = 'ramp'
-        patch.entryRampAngle = Number(Math.min(45, Math.max(0.1, angle)).toFixed(2))
+        patch.entryRampAngle = degrees
       }
     }
-  } else if (kind === null) {
-    patch.pocketPattern = page.flag('DoRaster') ? 'parallel' : 'offset'
-    patch.pocketAngle = page.flag('DoRaster') ? page.number('RasterAngle') : 0
-  } else if (ramp.flag('DoRamping')) {
-    omitted = true
   }
-  return { kind: kind ?? 'pocket', startDepth, cutDepth, patch, omitted }
+  return { kind, startDepth: page.inches('StartDepth'), cutDepth, patch, omitted }
+}
+
+/** 3D roughing and finishing follow the imported model, so they have no depth of their own. */
+function surfaceSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
+  const { settings } = toolpath
+  const page = settingsPage(settings, '_pkpd')
+  const raster = (angle: number): Partial<Operation> => ({ pocketPattern: 'parallel', pocketAngle: angle })
+  if (/^roughmachine$/i.test(toolpath.type)) {
+    if (!page.flag('DoZLevelRoughing')) return null
+    const allowance = round(page.inches('RoughingAllowance') * context.unitScale)
+    const offset = page.number('ZLevelStrategy') === 0
+    return {
+      kind: 'rough_surface',
+      startDepth: 0,
+      cutDepth: 0,
+      patch: {
+        ...(offset ? { pocketPattern: 'offset' } : raster(page.number('RoughingRasterAngle'))),
+        cutDirection: page.number('CutDirection') === 0 ? 'climb' : 'conventional',
+        stockToLeaveRadial: allowance,
+        stockToLeaveAxial: allowance,
+      },
+      omitted: false,
+      boundaryAllowance: page.inches('Allowance'),
+    }
+  }
+  if (!page.flag('DoRaster')) return null
+  return {
+    kind: 'finish_surface',
+    startDepth: 0,
+    cutDepth: 0,
+    patch: raster(page.number('RasterAngle')),
+    omitted: page.flag('Do2ndRaster'),
+    boundaryAllowance: page.inches('Allowance'),
+  }
+}
+
+/** Null when FV cutter cannot import this kind of toolpath. */
+function cutSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
+  const { settings, type } = toolpath
+  if (/^(rough|finish)machine$/i.test(type)) return surfaceSettings(toolpath, context)
+  // A V-carve also saves the pocket page, for its flat areas, so test it first.
+  if (has(settings, '_vcpd')) return vCarveSettings(toolpath, context)
+  if (has(settings, '_dpd')) return drillSettings(toolpath, context)
+  if (has(settings, '_ppd')) return profileSettings(toolpath, context)
+  if (/^pocket$/i.test(type) && (has(settings, '_pkpd') || has(settings, '_mtpkpd'))) return pocketSettings(toolpath, context)
+  return null
 }
 
 function neededRole(kind: OperationKind): CutRole {
   if (kind === 'edge_route_outside') return 'add'
-  if (kind === 'edge_route_inside' || kind === 'pocket') return 'subtract'
+  if (kind === 'edge_route_inside' || kind === 'pocket' || kind === 'drilling') return 'subtract'
   return 'line'
 }
 
@@ -167,12 +313,14 @@ export function planVectricToolpaths(params: {
   toolpaths: readonly VectricToolpath[]
   features: readonly SketchFeature[]
   featureIdsByEntity: ReadonlyMap<string, readonly string[]>
+  /** Imported 3D reliefs. They are targets for 3D cuts but stay out of `features`. */
+  models: readonly SketchFeature[]
   stock: Stock
   /** Inches to project units. */
   unitScale: number
   idCounters: { folderSeq: number; featureSeq: number }
 }): VectricToolpathPlan {
-  const { toolpaths, featureIdsByEntity, stock, unitScale, idCounters } = params
+  const { toolpaths, featureIdsByEntity, models, stock, unitScale, idCounters } = params
   const features = params.features.map((feature) => ({ ...feature }))
   const byId = new Map(features.map((feature) => [feature.id, feature]))
   const folders: FeatureFolder[] = []
@@ -186,19 +334,107 @@ export function planVectricToolpaths(params: {
     findings.push({ status, category: 'toolpaths', code, params })
   }
 
+  const context: CutContext = {
+    stockThicknessIn: stock.thickness / unitScale,
+    unitScale,
+    hasModels: models.length > 0,
+    siblings: toolpaths,
+  }
+  /** Puts one shape in the role and depth range a cut needs, copying it if another cut needs it otherwise. */
+  const claimShape = (source: SketchFeature, role: CutRole, zTop: number, zBottom: number, name: string): SketchFeature => {
+    let feature = source
+    if (!claimed.has(source.id)) {
+      feature.operation = role
+      feature.z_top = zTop
+      feature.z_bottom = zBottom
+    } else if (role !== 'line' || source.operation !== 'line' || source.z_top !== zTop || source.z_bottom !== zBottom) {
+      const copyName = `${source.name} (${name})`
+      idCounters.featureSeq += 1
+      feature = {
+        ...source,
+        id: `f${String(idCounters.featureSeq).padStart(4, '0')}`,
+        name: copyName,
+        folderId: folderFor(name),
+        operation: role,
+        z_top: zTop,
+        z_bottom: zBottom,
+      }
+      features.push(feature)
+      byId.set(feature.id, feature)
+    }
+    claimed.add(feature.id)
+    return feature
+  }
+  const recesses: Point[][] = []
+  const folderIds = new Map<string, string>()
+  const folderFor = (name: string): string => {
+    let id = folderIds.get(name)
+    if (!id) {
+      idCounters.folderSeq += 1
+      id = `fd${String(idCounters.folderSeq).padStart(4, '0')}`
+      folderIds.set(name, id)
+      folders.push({ id, name, section: 'features', collapsed: true, grouped: false })
+    }
+    return id
+  }
+
   for (const toolpath of toolpaths) {
     const { name } = toolpath
     const ids = [...new Set(toolpath.entityGuids.flatMap((guid) => featureIdsByEntity.get(guid) ?? []))]
     // Shapes of another sheet: that toolpath belongs to the other sheet.
     if (toolpath.entityGuids.length > 0 && ids.length === 0) continue
+    // A chamfer saves the profile cut it calculated as a second toolpath of the same name.
+    if (ids.length === 0 && toolpaths.some((other) => other !== toolpath && other.name === name && other.entityGuids.length > 0)) continue
 
-    const cut = cutSettings(toolpath, stock.thickness / unitScale, unitScale)
+    const cut = cutSettings(toolpath, context)
     if (!cut) {
       report('toolpath-unsupported', { name, type: toolpath.type }, 'unsupported')
       continue
     }
-    const targets = ids.map((id) => byId.get(id)!)
-      .filter((feature) => cut.kind === 'follow_line' || featureHasClosedGeometry(feature))
+    const tool = toolpath.tool?.shape && toolpath.tool.feed !== null ? toolpath.tool : null
+    const finish = (planned: Omit<PlannedOperation, 'tool'>[]) => {
+      if (!tool) report('toolpath-tool-missing', { name })
+      if (toolpath.extraTools.length > 0) report('toolpath-extra-tool', { name })
+      if (cut.omitted) report('toolpath-settings-omitted', { name })
+      operations.push(...planned.map((operation) => ({ ...operation, tool })))
+      converted.push(name)
+    }
+
+    if (cut.boundaryAllowance !== undefined) {
+      const tops = models.filter((model) => model.authoringFace !== 'bottom')
+      const boundary = ids.map((id) => byId.get(id)!).filter(featureHasClosedGeometry)
+      if (tops.length === 0 || (ids.length > 0 && boundary.length === 0)) {
+        report('toolpath-no-shapes', { name }, 'omitted')
+        continue
+      }
+      // The engine lets the tool centre pass a region by the tool radius and the stock left on walls.
+      const radius = tool ? (tool.diameter / 2) * (tool.inMm ? 1 / 25.4 : 1) * unitScale : 0
+      const reach = radius + (cut.patch.stockToLeaveRadial ?? 0)
+      const growth = cut.boundaryAllowance * unitScale - reach
+      const area = boundary.length > 0 ? boundary.map((shape) => flattenFeatureToClipperPath(shape)) : tops.flatMap(modelSilhouetteClipperPaths)
+      // One radius more than the cutter needs, so only the boundary limits it.
+      recesses.push(...grownPaths(area, cut.boundaryAllowance * unitScale + reach + radius))
+      const regions = grownOutlines(boundary, growth).map((points, index): SketchFeature => {
+        idCounters.featureSeq += 1
+        return {
+          ...boundary[0],
+          id: `f${String(idCounters.featureSeq).padStart(4, '0')}`,
+          name: index === 0 ? `${name} boundary` : `${name} boundary ${index + 1}`,
+          kind: 'polygon',
+          folderId: folderFor(name),
+          operation: 'region',
+          sketch: { ...boundary[0].sketch, profile: polygonProfile(points) },
+        }
+      })
+      features.push(...regions)
+      finish([{ name, kind: cut.kind, featureIds: [...tops, ...regions].map(({ id }) => id), bottom: false, patch: cut.patch }])
+      continue
+    }
+
+    const fits = (feature: SketchFeature): boolean => (
+      cut.kind === 'follow_line' || (cut.kind === 'drilling' ? feature.kind === 'circle' : featureHasClosedGeometry(feature))
+    )
+    const targets = ids.map((id) => byId.get(id)!).filter(fits)
     if (targets.length === 0 || !(cut.cutDepth > 0) || !(stock.thickness > cut.startDepth * unitScale)) {
       report('toolpath-no-shapes', { name }, 'omitted')
       continue
@@ -213,9 +449,9 @@ export function planVectricToolpaths(params: {
     const start = round(cut.startDepth * unitScale)
     const end = round((cut.startDepth + cut.cutDepth) * unitScale)
     const patch = { ...cut.patch }
+    const isEdge = cut.kind === 'edge_route_inside' || cut.kind === 'edge_route_outside'
     const overcut = round(end - stock.thickness)
     if (overcut > 0) {
-      const isEdge = cut.kind === 'edge_route_inside' || cut.kind === 'edge_route_outside'
       if (isEdge && overcut <= MAX_SPOILBOARD_CUT_IN * unitScale) {
         patch.verticalOvercut = overcut
         spoilboardDepth = Math.max(spoilboardDepth, overcut)
@@ -228,81 +464,80 @@ export function planVectricToolpaths(params: {
     const zTop = bottom ? depth : round(stock.thickness - start)
     const zBottom = bottom ? start : round(stock.thickness - depth)
 
-    // Nested pocket shapes alternate between cleared and standing, as in Vectric.
-    const role = neededRole(cut.kind)
-    const roles = new Map<string, CutRole>(targets.map((feature) => [feature.id, role]))
+    // Nested shapes alternate, as in Vectric: a pocket's inner shape stays standing,
+    // and an outline inside a part is cut on its other side.
+    const nested = isEdge || cut.kind === 'pocket' ? nestedShapes(targets) : new Set<string>()
+    const outer = targets.filter(({ id }) => !nested.has(id))
+    const inner = targets.filter(({ id }) => nested.has(id))
+    const planned: Omit<PlannedOperation, 'tool'>[] = []
+    const plan = (shapes: SketchFeature[], kind: OperationKind, plannedName: string) => {
+      if (shapes.length === 0) return
+      const featureIds = shapes.map((shape) => claimShape(shape, neededRole(kind), zTop, zBottom, name).id)
+      planned.push({ name: plannedName, kind, featureIds, bottom, patch })
+    }
     if (cut.kind === 'pocket') {
-      const outer: SolidNestingProfile[] = []
-      const bySize = targets.map((feature) => ({ feature, area: profileExtent(feature) })).sort((a, b) => b.area - a.area)
-      for (const { feature } of bySize) {
-        // The helper starts at 'add' for an outermost shape; a pocket starts by cutting.
-        const operation = inferNestedSolidOperation(feature.sketch.profile, outer)
-        outer.push({ profile: feature.sketch.profile, operation })
-        roles.set(feature.id, operation === 'add' ? 'subtract' : 'add')
-      }
+      plan(outer, 'pocket', name)
+      for (const shape of inner) islandIds.add(claimShape(shape, 'add', zTop, zBottom, name).id)
+    } else if (isEdge) {
+      const other = cut.kind === 'edge_route_outside' ? 'edge_route_inside' : 'edge_route_outside'
+      plan(inner, other, `${name} (${other === 'edge_route_inside' ? 'inner' : 'outer'})`)
+      plan(outer, cut.kind, name)
+    } else {
+      plan(targets, cut.kind, name)
     }
-
-    let copyFolderId: string | null = null
-    const targetIds: string[] = []
-    for (const source of targets) {
-      const wanted = roles.get(source.id)!
-      let feature = source
-      if (!claimed.has(source.id)) {
-        feature.operation = wanted
-        feature.z_top = zTop
-        feature.z_bottom = zBottom
-      } else if (wanted === 'line' && source.z_top === zTop && source.z_bottom === zBottom && source.operation === 'line') {
-        // Same shape, same cut range: share it.
-      } else {
-        // One shape cannot be, say, engraved and cut out, so this toolpath gets a copy.
-        if (!copyFolderId) {
-          idCounters.folderSeq += 1
-          copyFolderId = `fd${String(idCounters.folderSeq).padStart(4, '0')}`
-          folders.push({ id: copyFolderId, name, section: 'features', collapsed: true, grouped: false })
-        }
-        idCounters.featureSeq += 1
-        feature = {
-          ...source,
-          id: `f${String(idCounters.featureSeq).padStart(4, '0')}`,
-          name: `${source.name} (${name})`,
-          folderId: copyFolderId,
-          operation: wanted,
-          z_top: zTop,
-          z_bottom: zBottom,
-        }
-        features.push(feature)
-        byId.set(feature.id, feature)
-      }
-      claimed.add(feature.id)
-      if (cut.kind === 'pocket' && wanted === 'add') islandIds.add(feature.id)
-      if (wanted === role) targetIds.push(feature.id)
-    }
-
-    const tool = toolpath.tool?.shape && toolpath.tool.feed !== null ? toolpath.tool : null
-    if (!tool) report('toolpath-tool-missing', { name })
-    if (toolpath.extraTools.length > 0) report('toolpath-extra-tool', { name })
-    if (cut.omitted) report('toolpath-settings-omitted', { name })
-    operations.push({ name, kind: cut.kind, featureIds: targetIds, bottom, tool, patch })
-    converted.push(name)
+    finish(planned)
   }
 
-  // Solids apply in order: whole parts first, then cuts from large to small, so a
-  // part never refills a pocket and an island always follows the pocket around it.
+  // A part is solid up to the top of the stock, which would keep 3D cuts out of
+  // the relief on it, so open the part down to the relief's base.
+  const parts3d = features.filter(({ operation }) => operation === 'add')
+  if (parts3d.length > 0) {
+    for (const model of models) trimReliefRim(model, parts3d)
+    const base = Math.min(...models.map(({ z_bottom }) => Number(z_bottom)))
+    if (recesses.length > 0 && base > 0) {
+      const merged = unionClipperPaths(recesses.map((points) => toClipperPath(normalizeWinding(points, false))))
+      for (const path of merged) {
+        idCounters.featureSeq += 1
+        features.push({
+          ...parts3d[0],
+          id: `f${String(idCounters.featureSeq).padStart(4, '0')}`,
+          name: '3D area',
+          kind: 'polygon',
+          operation: 'subtract',
+          z_top: stock.thickness,
+          z_bottom: round(base),
+          sketch: { ...parts3d[0].sketch, profile: polygonProfile(fromClipperPath(path)) },
+        })
+      }
+    }
+  }
+
+  // Solids apply in the order of the project tree, where a folder keeps its shapes
+  // together: whole parts first, then cuts from large to small, so a part never
+  // refills a pocket and an island always follows the pocket around it.
   if (features.some(({ operation }) => operation === 'subtract')) {
-    const isPart = ({ id, operation }: SketchFeature) => operation === 'model' || (operation === 'add' && !islandIds.has(id))
+    const isPart = ({ id, operation }: SketchFeature) => operation === 'add' && !islandIds.has(id)
     const isCut = ({ id, operation }: SketchFeature) => operation === 'subtract' || islandIds.has(id)
     const parts = features.filter(isPart)
     const cuts = features.filter(isCut)
       .map((feature) => ({ feature, extent: profileExtent(feature) }))
       .sort((a, b) => b.extent - a.extent)
       .map(({ feature }) => feature)
-    if (parts.length === 0) {
+    if (parts.length === 0 && models.length === 0) {
       idCounters.featureSeq += 1
       parts.push(stockSolid(stock, `f${String(idCounters.featureSeq).padStart(4, '0')}`))
     }
-    const rest = features.filter((feature) => !isPart(feature)).map((feature) => (isCut(feature) ? cuts.shift()! : feature))
-    features.splice(0, features.length, ...parts, ...rest)
+    const rest = features.filter((feature) => !isPart(feature) && !isCut(feature))
+    const partsFolder = parts.length > 0 ? folderFor('Parts') : null
+    const cutsFolder = folderFor('Pockets and holes')
+    for (const feature of parts) feature.folderId = partsFolder
+    for (const feature of cuts) feature.folderId = cutsFolder
+    features.splice(0, features.length, ...parts, ...cuts, ...rest)
+    const solidFolders = [partsFolder, cutsFolder]
+    folders.sort((a, b) => Number(solidFolders.includes(b.id)) - Number(solidFolders.includes(a.id)))
   }
+  const usedFolders = new Set(features.map(({ folderId }) => folderId))
+  folders.splice(0, folders.length, ...folders.filter(({ id }) => usedFolders.has(id)))
   if (converted.length > 0) {
     findings.unshift({
       status: 'conflicting',
@@ -312,6 +547,59 @@ export function planVectricToolpaths(params: {
     })
   }
   return { features, folders, operations, spoilboardDepth, findings }
+}
+
+/** The shapes inside an odd number of the others. */
+function nestedShapes(shapes: readonly SketchFeature[]): Set<string> {
+  const outlines = shapes.map((shape) => {
+    const { points } = flattenProfile(shape.sketch.profile)
+    const xs = points.map(({ x }) => x)
+    const ys = points.map(({ y }) => y)
+    return { id: shape.id, points, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
+  })
+  type Outline = typeof outlines[number]
+  const contains = (outer: Outline, inner: Outline): boolean => (
+    outer.minX < inner.minX && outer.maxX > inner.maxX && outer.minY < inner.minY && outer.maxY > inner.maxY
+    && inner.points.every((point) => pointInOutline(point, outer.points))
+  )
+  return new Set(outlines
+    .filter((inner) => outlines.filter((outer) => outer !== inner && contains(outer, inner)).length % 2 === 1)
+    .map(({ id }) => id))
+}
+
+function pointInOutline({ x, y }: Point, outline: readonly Point[]): boolean {
+  let inside = false
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
+    const a = outline[i]
+    const b = outline[j]
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside
+  }
+  return inside
+}
+
+/**
+ * Drops the thin rim of a relief that reaches past the part it sits on. A relief
+ * is a height grid, so its edge can miss the drawn outline by part of a cell,
+ * and that rim would hold the cutout away from the outline.
+ */
+function trimReliefRim(model: SketchFeature, parts: readonly SketchFeature[]): void {
+  if (!model.stl?.silhouettePaths?.length) return
+  const relief = unionClipperPaths(modelSilhouetteClipperPaths(model))
+  const area = calculateClipperArea(relief)
+  const outlines = unionClipperPaths(parts.map((part) => flattenFeatureToClipperPath(part)))
+  // Just inside the outline, so rounding leaves nothing on the wrong side of it.
+  const trimmed = intersectClipperPaths(relief, offsetClipperPaths(outlines, -RIM_CLEARANCE_UNITS))
+  const lost = area - calculateClipperArea(trimmed)
+  if (!(lost > 0) || lost > area * MAX_RELIEF_RIM) return
+  model.stl = { ...model.stl, silhouettePaths: trimmed.map((path) => fromClipperPath(path)) }
+}
+
+function grownOutlines(shapes: readonly SketchFeature[], growth: number): Point[][] {
+  return grownPaths(shapes.map((shape) => flattenFeatureToClipperPath(shape)), growth)
+}
+
+function grownPaths(paths: ClipperPath[], growth: number): Point[][] {
+  return offsetClipperPaths(paths, growth * DEFAULT_CLIPPER_SCALE).map((path) => fromClipperPath(path)).filter((path) => path.length >= 3)
 }
 
 function profileExtent(feature: SketchFeature): number {

@@ -142,7 +142,7 @@ Class-specific suffixes:
 
 ## 6. `Toolpaths/ToolpathData`
 
-An MFC `CArchive` stream. Move blocks differ per toolpath class, so the reader locates records by their strings instead of walking every object. Findings come from Aspire 11.5 and VCarve files with V-carve and profile toolpaths; points marked *unverified* had no sample.
+An MFC `CArchive` stream. Move blocks differ per toolpath class, so the reader locates records by their strings instead of walking every object. Findings come from Aspire and VCarve files (versions 8 to 12) with V-carve, profile, pocket, drilling and 3D toolpaths, checked against their saved moves or G-code; points marked *unverified* had no sample.
 
 Each toolpath writes its name (`CStringW`), its tool, its target vectors, its settings, then the calculated sub-passes.
 
@@ -152,3 +152,14 @@ Each toolpath writes its name (`CStringW`), its tool, its target vectors, its se
 - **Moves**: `<u32 0x20><u32 type><3f from><3f to>`, centred on the sheet with Z 0 at the surface. Not imported.
 
 Setting prefixes: `_vcpd` V-carve, `_ppd` profile, `_pkpd` pocket (also saved inside a V-carve, for its flat areas), `_mctdd` pass depths, `_mcrd` ramps, `_mcld` leads, `tabs` holding tabs. A page's `InMM` flag gives the unit of its lengths. `ToolpathType` names the kind, such as `VCarveToolpath`, `Profile Outside` or `Profile On`. `_ppdCutDirection` is `0` for climb and `1` for conventional. `_mcrdRampingConstraint` `0` is a ramp of fixed length.
+
+How the settings turn into motion:
+
+- **Nested outlines** alternate. A `Profile Outside` runs on the inner side of an outline that lies inside another selected one, and a pocket leaves it standing. For `Profile Inside` the mirrored rule is *unverified*.
+- **Pocket**: before version 11 the page is `_pkpd`, later `_mtpkpd` (shared) plus `_mtpkptpd` (per tool: `CutDirection`, `DoRamping`, `RampDistance`). `_mctddNumPasses` may be numbered by tool (`_mctddNumPasses_Tool_1`). `ToolpathIndex` above 0 is a further tool of the same pocket.
+- **V-carve clearance** (`AreaClearToolpath`, named `<name> [Clear n]`): `mcBaseToolpathName` links it to its `VCarveToolpath`. At the flat depth the tool stays `depth * tan(V angle / 2)` inside the outline; higher levels may go wider.
+- **Drilling** (`_dpd`): `StartDepth`, `CutDepth`, `PeckDrill` (by the tool's stepdown), `UseDwell`, `DwellTime`.
+- **3D roughing** (`RoughMachine`): `_pkpdDoZLevelRoughing`, `_pkpdZLevelStrategy` (`0` = offset, others *unverified*), `_pkpdRoughingAllowance`. The tool centre goes `_pkpdAllowance` past the boundary vector.
+- **3D finishing** (`FinishMachine`): `_pkpdDoRaster`, `_pkpdRasterAngle`; the stepover is the tool's.
+- `ProjectToolpath` drops the cut onto the 3D model. It has no effect on a sheet without one.
+- A **chamfer** (`uiChamferDialog`) is followed by a `Profile Outside` of the same name without targets. Not imported.
