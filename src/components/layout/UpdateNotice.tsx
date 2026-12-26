@@ -21,7 +21,7 @@ import { platform } from '../../platform'
 import { useUpdateStore } from '../../platform/appUpdate'
 import { appUpdateFlow } from '../../platform/desktopUpdate'
 import { RELEASES_URL } from '../../projectLinks'
-import './updateNotice.css'
+import './update-notice.css'
 
 export function UpdateNotice() {
   const { t } = useI18n()

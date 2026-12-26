@@ -51,6 +51,9 @@ pub fn run() {
             .level(log::LevelFilter::Info)
             .build(),
         )?;
+      } else {
+        // Left out of debug builds, so `tauri dev` never offers to replace itself.
+        app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
       }
 
       // -----------------------------------------------------------------------
@@ -139,7 +142,6 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_opener::init())
-    .plugin(tauri_plugin_updater::Builder::new().build())
     .plugin(tauri_plugin_window_state::Builder::default().build())
     .build(tauri::generate_context!())
     .expect("error while building tauri application");

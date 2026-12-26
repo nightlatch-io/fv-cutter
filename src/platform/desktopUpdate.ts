@@ -61,7 +61,7 @@ export const appUpdateFlow = createUpdateFlow({
 
 /** Schedules the launch check; returns its cancel function. */
 export function scheduleLaunchUpdateCheck(): () => void {
-  if (!platform.isDesktop || import.meta.env.DEV) return () => {}
+  if (!platform.isDesktop) return () => {}
   const timer = window.setTimeout(() => void appUpdateFlow.check({ quiet: true }), LAUNCH_CHECK_DELAY_MS)
   return () => window.clearTimeout(timer)
 }

@@ -68,6 +68,8 @@ jobs:
         run: |
           signed=false
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then signed=true; fi
+          # Windows shows the Cargo version in the file's properties.
+          sed -i "s/^version = .*/version = \"$VERSION\"/" src-tauri/Cargo.toml
           echo "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$signed}}" > src-tauri/tauri.release.json
           npm run tauri build -- --bundles ${{ matrix.bundles }} --config src-tauri/tauri.dist.json --config src-tauri/tauri.release.json
       - name: Collect
