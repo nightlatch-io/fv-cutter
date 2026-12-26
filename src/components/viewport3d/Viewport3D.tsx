@@ -507,7 +507,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   // Mirrored into a ref because the render loop is raw RAF, not React-driven.
   const isActiveRef = useRef(isActive)
   isActiveRef.current = isActive
+  // A ref, so asking for a draw never becomes a dependency of the scene build.
   const [renderGate] = useState(createRenderGate)
+  const renderGateRef = useRef(renderGate)
   // Re-renders this view when the shared light changes, so the scene is redrawn.
   useLightExposure()
   const threePaletteRef = useRef(threePalette)
@@ -941,7 +943,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
         }
 
         // This runs outside a React commit, so it asks for its own draw.
-        renderGate.request()
+        renderGateRef.current.request()
         clearRenderedObjects(scene)
         setModelTriangles(
           nextSceneObjects.modelMesh
@@ -1088,7 +1090,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     // the CSG model — separate effects recolor fixtures and feature meshes via
     // applyFixtureHighlights / applyFeatureHighlights (issues #261, #1112 F5).
     // Both ...Ref helpers are stable refs, so they are omitted.
-  }, [clearRenderedObjects, disposeObjectMaterial, originVisible, project, rebuildGridHelpers, renderGate, sceneProject])
+  }, [clearRenderedObjects, disposeObjectMaterial, originVisible, project, rebuildGridHelpers, sceneProject])
 
   useEffect(() => {
     const scene = sceneRef.current
