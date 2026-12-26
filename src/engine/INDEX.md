@@ -66,7 +66,7 @@ Pure-logic CAM core. No React, no DOM. Everything here is testable in isolation.
 - [operations/camPlan/](operations/camPlan/INDEX.md) — deterministic CAM Plan: semantic feature/depth recognition, explainable tool planning, residual-backed rest proposals, dependency ordering, coverage, and shared edge-tab drafts. `operations/autoTabs.ts` is the pure tab-placement builder shared with the manual store action.
 - `test-fixtures/` — committed engine-test assets such as `.camj` regression files shared by engine tests, including the issue #401 real cone finish project
 - [gcode/](gcode/INDEX.md) — export: post-processing toolpaths into a program in the machine's output dialect (G-code, or ShopBot part files), the shared motion pipeline (machine transform, arc fitting), bundled machine definitions, and the exported-motion debug helpers
-- `modelExport/` — model/design export (pluggable format registry: 3D mesh formats and 2D vector formats)
+- `modelExport/` — model/design export (pluggable format registry: 3D mesh formats and 2D vector formats; `designLines.ts` collects the outlines `dxf.ts` and `eps.ts` write, without stock or styling)
   - `index.ts` — public API and `MODEL_EXPORT_FORMATS` registry
   - `types.ts` — format/option interfaces (`kind: '2d' | '3d'` gates mesh assembly)
   - `assemble.ts` — manifold union → standard Z-up right-handed export mesh

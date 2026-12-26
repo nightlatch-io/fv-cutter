@@ -24,6 +24,8 @@ import {
   STL_DEFAULT_OPTIONS,
   assembleModelExportMesh,
   countTriangles,
+  designLines,
+  designLinesBounds,
   estimateStlFileSize,
   getModelExportFormat,
   type CurveQuality,
@@ -115,19 +117,24 @@ export function ModelExportDialog({ onClose }: ModelExportDialogProps) {
   // Physical output size of the SVG export (world units are project units).
   const svgTabs = svgOptions.content.tabs
   const svgClamps = svgOptions.content.clamps
+  const linesOnly = format?.id === 'dxf' || format?.id === 'eps'
   const svgBounds = useMemo(
     () =>
-      is2d
+      linesOnly
+        ? designLinesBounds(designLines(project))
+        : is2d
         ? resolvePrintBounds(project, svgOptions.area, null, {
             backdrop: false,
             tabs: svgTabs,
             clamps: svgClamps,
           })
         : null,
-    [is2d, project, svgOptions.area, svgTabs, svgClamps],
+    [is2d, linesOnly, project, svgOptions.area, svgTabs, svgClamps],
   )
 
+  const nothingToExport = linesOnly && !svgBounds
   const warnings = useMemo(() => {
+    if (nothingToExport) return [td('dialogs.modelExport.noGeometry')]
     if (is2d) return []
     const list = toolpathWarningTexts(assembled?.warnings ?? [])
     if (assembled && triangleCount === 0) {
@@ -135,7 +142,7 @@ export function ModelExportDialog({ onClose }: ModelExportDialogProps) {
     }
     return list
   // eslint-disable-next-line react-hooks/exhaustive-deps -- td wraps stable context t; languageTag drives locale recomputes
-  }, [is2d, assembled, triangleCount, languageTag])
+  }, [is2d, nothingToExport, assembled, triangleCount, languageTag])
 
   async function handleExport() {
     if (!format) return
@@ -247,7 +254,7 @@ export function ModelExportDialog({ onClose }: ModelExportDialogProps) {
             <div className="dialog-section-group">
               <label className="dialog-section-title">{td('dialogs.modelExport.summary')}</label>
               <div style={{ fontSize: '13px', color: 'var(--text)', display: 'grid', gap: '4px' }}>
-                {is2d && svgBounds ? (
+                {is2d ? svgBounds && (
                   <>
                     <div>
                       {td('dialogs.modelExport.exportedSize', {
@@ -257,7 +264,7 @@ export function ModelExportDialog({ onClose }: ModelExportDialogProps) {
                       })}
                     </div>
                     <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>
-                      {td('dialogs.modelExport.exportedSizeNote')}
+                      {td(linesOnly ? 'dialogs.modelExport.linesNote' : 'dialogs.modelExport.exportedSizeNote')}
                     </div>
                   </>
                 ) : (
@@ -298,7 +305,7 @@ export function ModelExportDialog({ onClose }: ModelExportDialogProps) {
           <button
             className="btn-primary"
             onClick={handleExport}
-            disabled={exporting || (!is2d && (!assembled || triangleCount === 0 || assembling))}
+            disabled={exporting || nothingToExport || (!is2d && (!assembled || triangleCount === 0 || assembling))}
             type="button"
           >
             {exporting ? td('dialogs.modelExport.exporting') : td('dialogs.modelExport.export', { ext: format?.extension ?? '' })}

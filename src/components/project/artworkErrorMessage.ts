@@ -1,0 +1,31 @@
+/**
+ * Copyright 2026 Franja (Frank) Povazanj
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { ArtworkErrorCode } from '../../import/artwork/artwork'
+import type { dialogsEn } from '../../i18n/locales/en/dialogs'
+
+type DialogKey = keyof typeof dialogsEn
+
+const ERRORS: Record<ArtworkErrorCode, DialogKey> = {
+  unreadable: 'dialogs.importGeometry.artwork.error.unreadable',
+  password: 'dialogs.importGeometry.artwork.error.password',
+  'no-pdf-content': 'dialogs.importGeometry.artwork.error.noPdfContent',
+  'too-complex': 'dialogs.importGeometry.artwork.error.tooComplex',
+}
+
+export function artworkErrorMessage(code: ArtworkErrorCode, td: (key: DialogKey) => string): string {
+  return td(ERRORS[code])
+}

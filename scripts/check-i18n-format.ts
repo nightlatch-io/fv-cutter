@@ -301,7 +301,7 @@ function canonicalizeImport(text: string, specifier: string): string {
  */
 const SENTENCE_CASE_TERMS = new Set([
   // Acronyms, file formats, and dimensionality.
-  'CNC', 'CAD', 'CAM', 'CAMJ', 'DXF', 'STL', 'OBJ', 'STEP', 'SVG', 'PDF', 'PNG', 'BMP', 'GIF', 'WEBP', 'TIF', 'JPG', 'JPEG', 'MB',
+  'CNC', 'CAD', 'CAM', 'CAMJ', 'DXF', 'STL', 'OBJ', 'STEP', 'SVG', 'PDF', 'AI', 'EPS', 'Illustrator', 'PNG', 'BMP', 'GIF', 'WEBP', 'TIF', 'JPG', 'JPEG', 'MB',
   'JSON', 'RPM', 'WCAG', 'BCP', 'UI', 'OS', 'WebGL', 'GPU', 'Canvas', 'ID', '2D', '3D', '2.5D',
   // Axes, G-code words, and machine addresses. `A` is the rotary axis word
   // (issue #393); `V` is the bit profile, as in "V flanks" and "V groove",
@@ -353,6 +353,7 @@ const SENTENCE_CASE_LOCALE = 'en'
  * case, so the exception is pinned to the one value that needs it.
  */
 const SENTENCE_CASE_EXEMPT_KEYS = new Map<string, string>([
+  ['dialogs.importGeometry.artwork.error.noPdfContent', 'quotes a checkbox in the Illustrator save window'],
   ['viewport.error.body', 'names the Edge browser; "edge" elsewhere means an edge route'],
   ['cam.plan.launch', 'CAM Plan (Preview) is the POC feature name'],
   ['cam.plan.title', 'CAM Plan (Preview) is the POC feature name'],

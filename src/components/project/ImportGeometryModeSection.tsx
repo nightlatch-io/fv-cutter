@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { ClassificationResult, ImportGeometryMode, ImportSourceType } from '../../import'
+import { isArtworkSourceType, type ClassificationResult, type ImportGeometryMode, type ImportSourceType } from '../../import'
 import { dialogsEn } from '../../i18n/locales/en/dialogs'
 import type { MessageParams } from '../../i18n/catalog'
 import { useI18n } from '../../i18n/i18nContext'
@@ -38,7 +38,7 @@ function modeExplanation(
   td: (key: keyof typeof dialogsEn) => string,
 ): string {
   if (mode === 'auto') {
-    return sourceType === 'svg'
+    return sourceType === 'svg' || isArtworkSourceType(sourceType)
       ? td('dialogs.importGeometry.mode.explain.autoSvg')
       : td('dialogs.importGeometry.mode.explain.autoDxf')
   }
