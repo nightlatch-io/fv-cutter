@@ -119,4 +119,19 @@ export const shellEs: Record<keyof typeof shellEn, string> = {
   'platform.readProjectFailed': 'No se pudo leer el archivo del proyecto.',
   'platform.openProjectFailed': 'No se pudo abrir el archivo del proyecto.',
   'platform.readFileError': 'No se pudo leer "{name}". Es posible que el archivo sea demasiado grande o inaccesible.',
+
+  // In-app updates (components/layout/UpdateNotice.tsx)
+  'shell.update.checking': 'Buscando actualizaciones…',
+  'shell.update.current': 'FV cutter {version} es la versión más reciente.',
+  'shell.update.available': 'FV cutter {version} está listo para instalar',
+  'shell.update.install': 'Instalar y reiniciar',
+  'shell.update.later': 'Más tarde',
+  'shell.update.close': 'Cerrar',
+  'shell.update.downloading': 'Descargando FV cutter {version}…',
+  'shell.update.ready': 'FV cutter {version} se ha descargado. Guarda el proyecto y reinicia para terminar.',
+  'shell.update.restart': 'Reiniciar ahora',
+  'shell.update.installing': 'Instalando FV cutter {version}…',
+  'shell.update.checkFailed': 'No se pudo buscar actualizaciones',
+  'shell.update.installFailed': 'No se pudo instalar la actualización',
+  'shell.update.openDownloads': 'Abrir página de descargas',
 }

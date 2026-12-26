@@ -124,4 +124,19 @@ export const shellEn = {
   'platform.readProjectFailed': 'Failed to read project file.',
   'platform.openProjectFailed': 'Failed to open project file.',
   'platform.readFileError': 'Failed to read "{name}". The file may be too large or inaccessible.',
+
+  // In-app updates (components/layout/UpdateNotice.tsx)
+  'shell.update.checking': 'Checking for updates…',
+  'shell.update.current': 'FV cutter {version} is the newest version.',
+  'shell.update.available': 'FV cutter {version} is ready to install',
+  'shell.update.install': 'Install and restart',
+  'shell.update.later': 'Later',
+  'shell.update.close': 'Close',
+  'shell.update.downloading': 'Downloading FV cutter {version}…',
+  'shell.update.ready': 'FV cutter {version} is downloaded. Save your project, then restart to finish.',
+  'shell.update.restart': 'Restart now',
+  'shell.update.installing': 'Installing FV cutter {version}…',
+  'shell.update.checkFailed': 'Couldn’t check for updates',
+  'shell.update.installFailed': 'Couldn’t install the update',
+  'shell.update.openDownloads': 'Open download page',
 } as const satisfies Record<string, string>

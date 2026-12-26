@@ -36,5 +36,16 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY2REZGQTczM0VENDZGRjgKUldUNGI5UStjL3JmOXRkL2pCN1p4Sk5SOE5Gdmo2eUo5STE4dDV3N0VUNXFtNWlnc2NhUGtFVGQK",
+      "endpoints": [
+        "https://github.com/nightlatch-io/fv-cutter/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

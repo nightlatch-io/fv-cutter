@@ -1,0 +1,46 @@
+.update-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 44px;
+  z-index: 45;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.update-notice p {
+  margin: 0;
+}
+
+.update-notice progress {
+  width: 100%;
+}
+
+.update-notice__notes {
+  max-height: 140px;
+  margin: 0;
+  overflow: auto;
+  color: var(--text-dim);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-notice__detail {
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.update-notice__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

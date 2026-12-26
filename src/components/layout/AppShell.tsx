@@ -36,6 +36,7 @@ import { FindCavitiesDialog } from '../modelRecognition/FindCavitiesDialog'
 import { FaceSwitch } from './FaceSwitch'
 import { TopCommandBar } from './TopCommandBar'
 import { CommandNoticeToast } from './CommandNoticeToast'
+import { UpdateNotice } from './UpdateNotice'
 import { TextEditDialogHost } from '../project/TextEditDialogHost'
 import { ToolRail } from './ToolRail'
 import type { SnapMode, SnapSettings } from '../../sketch/snapping'
@@ -972,6 +973,7 @@ export function AppShell({
       </footer>
 
       <CommandNoticeToast />
+      <UpdateNotice />
       <TextEditDialogHost />
 
         </div>
