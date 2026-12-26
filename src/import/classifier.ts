@@ -28,6 +28,7 @@ import { flattenProfile, toClipperPath } from '../engine/toolpaths/geometry'
 import type { ClipperPath } from '../engine/toolpaths/types'
 import { getProfileBounds } from '../types/project'
 import type { Point, SketchProfile } from '../types/project'
+import { isArtworkSourceType } from './types'
 import type {
   ClassificationResult,
   ClassifiedShape,
@@ -504,7 +505,7 @@ function isSvgSolidCandidate(shape: ImportedShape): boolean {
  * - **Paths:** every closed profile is Line.
  * - **Solid regions:** all closed profiles are nesting-aware solids.
  * - **Auto (DXF):** same as Solid regions.
- * - **Auto (SVG):** stroke-only closed → Line; filled closed → solid candidate.
+ * - **Auto (SVG, PDF, AI, EPS):** stroke-only closed → Line; filled closed → solid candidate.
  *
  * Nesting uses strict smallest-container parentage across the complete
  * batch (cross-layer). Depth 0 → Add, depth 1 → Subtract, alternating.
@@ -553,8 +554,8 @@ export function classifyImportShapes(
       continue
     }
 
-    // SVG auto mode: use paint intent
-    if (sourceType === 'svg' && isSvgSolidCandidate(shape)) {
+    // SVG and artwork auto mode: use paint intent
+    if ((sourceType === 'svg' || isArtworkSourceType(sourceType)) && isSvgSolidCandidate(shape)) {
       solidCandidateIndices.push(i)
     } else {
       closedLineIndices.push(i)

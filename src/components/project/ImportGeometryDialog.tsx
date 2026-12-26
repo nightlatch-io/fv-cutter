@@ -26,6 +26,7 @@ import {
   IMPORT_FILE_TYPES,
   importAccept,
   importPickerExtensions,
+  isArtworkSourceType,
   VectricImportError,
   type CamjInspection,
   type Clip3dInspection,
@@ -47,6 +48,10 @@ import { heightImagePreview, readHeightImage, type HeightImage } from '../../imp
 import { MAX_SAVED_PICTURE_BYTES } from '../../import/heightImage/savedHeightImage'
 import { HeightImageSection } from './HeightImageSection'
 import { EMPTY_HEIGHT_IMAGE_FORM, defaultHeightImageForm, heightImageErrorMessage, parseHeightImageForm } from './heightImageForm'
+import { ArtworkError, type Artwork } from '../../import/artwork/artwork'
+import { readArtworkFile } from '../../import/artwork/artworkClient'
+import { ArtworkSection } from './ArtworkSection'
+import { artworkErrorMessage } from './artworkErrorMessage'
 import { tracedShapes } from '../../import/trace/traceImage'
 import { tracePicture } from '../../import/trace/tracePicture'
 import { PictureTraceSection } from './PictureTraceSection'
@@ -78,6 +83,8 @@ interface LoadedImportFile {
   clip3d?: Clip3dInspection
   /** Decoded samples, an object URL for the thumbnail and the file itself, for pictures only. */
   heightImage?: { image: HeightImage; previewUrl: string; bytes: ArrayBuffer }
+  /** The page that was read and the file to read others from, for PDF, AI and EPS files only. */
+  artwork?: { page: Artwork; file: File }
 }
 
 interface ImportGeometryDialogProps {
@@ -90,6 +97,7 @@ type DialogTranslate = (key: keyof typeof dialogsEn, params?: MessageParams) => 
 function sourceTypeLabel(sourceType: ImportSourceType, td: DialogTranslate): string {
   if (sourceType === 'svg') return 'SVG'
   if (sourceType === 'dxf') return 'DXF'
+  if (isArtworkSourceType(sourceType)) return sourceType.toUpperCase()
   if (sourceType === 'stl') return 'STL'
   if (sourceType === 'obj') return 'OBJ'
   if (sourceType === 'step') return 'STEP'
@@ -186,6 +194,8 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
   const [pictureTraceForm, setPictureTraceForm] = useState(EMPTY_PICTURE_TRACE_FORM)
   // The newest file choice: a picture is read asynchronously and must not replace a later one.
   const loadIdRef = useRef(0)
+  const [reading, setReading] = useState(false)
+  const artworkAbortRef = useRef<AbortController | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Narrows the file picker only: any supported file still imports (issue #1513).
   const [tickedFileTypes, setTickedFileTypes] = useState<readonly string[]>([])
@@ -204,7 +214,11 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
 
   useEffect(() => {
     const importAbort = importAbortRef
-    return () => importAbort.current?.abort()
+    const artworkAbort = artworkAbortRef
+    return () => {
+      importAbort.current?.abort()
+      artworkAbort.current?.abort()
+    }
   }, [])
 
   const previewUrl = loadedFile?.heightImage?.previewUrl
@@ -241,6 +255,7 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
     geometryMode,
     sourceUnitScale: effectiveSourceUnitScale,
     hasDxfLayers: (loadedFile?.inspection.layers?.length ?? 0) > 0,
+    artwork: loadedFile?.artwork?.page,
   })
 
   // ── combined warnings (deduplicated parse + classifier) ───────────────
@@ -300,7 +315,41 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
     }
   }
 
+  async function loadArtwork(file: File, nextSourceType: ImportSourceType, page: number): Promise<void> {
+    const controller = new AbortController()
+    artworkAbortRef.current = controller
+    setReading(true)
+    try {
+      const artwork = await readArtworkFile(await file.arrayBuffer(), page, controller.signal)
+      if (controller.signal.aborted) return
+      resetDialogState()
+      const layers = artwork.layers.length > 1 ? artwork.layers : []
+      setLoadedFile({
+        fileName: file.name,
+        text: '',
+        sourceType: nextSourceType,
+        artwork: { page: artwork, file },
+        inspection: {
+          layers: layers.map((layer) => layer.name),
+          warnings: [], sourceUnitScale: 1, detectedUnits: project.meta.units, unitsReliable: true, summary: '',
+        },
+      })
+      setSelectedLayers(new Set(layers.filter((layer) => layer.visible).map((layer) => layer.name)))
+      setSourceUnits(project.meta.units)
+      setDialogError(null)
+    } catch (error) {
+      if (controller.signal.aborted) return
+      setLoadedFile(null)
+      resetDialogState()
+      setDialogError(artworkErrorMessage(error instanceof ArtworkError ? error.code : 'unreadable', td))
+    } finally {
+      if (artworkAbortRef.current === controller) setReading(false)
+    }
+  }
+
   function loadSelectedFile(file: File): void {
+    artworkAbortRef.current?.abort()
+    setReading(false)
     loadIdRef.current += 1
     const loadId = loadIdRef.current
     const nextSourceType = detectImportSourceType(file.name)
@@ -312,6 +361,10 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
     }
     if (nextSourceType === 'image') {
       void loadHeightImage(file, loadId)
+      return
+    }
+    if (isArtworkSourceType(nextSourceType)) {
+      void loadArtwork(file, nextSourceType, 1)
       return
     }
 
@@ -600,10 +653,10 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
 
   // ── derived display values ────────────────────────────────────────────
   const inspectionWarnings = loadedFile?.inspection.warnings ?? []
-  const isSvgDxf = sourceType === 'svg' || sourceType === 'dxf'
+  const isSvgDxf = sourceType === 'svg' || sourceType === 'dxf' || isArtworkSourceType(sourceType)
   const isCamj = loadedFile?.sourceType === 'camj'
   const showJoinTolerance = loadedFile?.sourceType === 'dxf'
-  const dxfLayers = loadedFile?.sourceType === 'dxf' ? (loadedFile.inspection.layers ?? []) : []
+  const dxfLayers = loadedFile?.sourceType === 'dxf' || loadedFile?.artwork ? (loadedFile.inspection.layers ?? []) : []
   const camjFolderIds = isCamj ? (loadedFile?.camj?.folderIds ?? []) : []
   const showDxfLayers = dxfLayers.length > 0
   const showCamjFolders = camjFolderIds.length > 0
@@ -670,7 +723,9 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
               </button>
               <input ref={fileInputRef} type="file" accept={importAccept(pickerExtensions)} onChange={handleFileChange} style={{ display: 'none' }} />
               <div className="import-dialog__file-name">
-                {loadedFile ? loadedFile.fileName : td('dialogs.importGeometry.noFileSelected')}
+                {reading
+                  ? td('dialogs.importGeometry.artwork.reading')
+                  : loadedFile ? loadedFile.fileName : td('dialogs.importGeometry.noFileSelected')}
               </div>
             </div>
 
@@ -679,7 +734,7 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
               <div className="dialog-section-group">
                 <label className="dialog-section-title">{td('dialogs.importGeometry.settings')}</label>
 
-                {/* Geometry mode — SVG/DXF only */}
+                {/* Geometry mode — SVG, DXF and artwork only */}
                 {isSvgDxf ? (
                   <ImportGeometryModeSection
                     sourceType={sourceType}
@@ -697,6 +752,17 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
                   <span>{td('dialogs.importGeometry.format')}</span>
                   <strong>{sourceTypeLabel(loadedFile.sourceType, td)}</strong>
                 </div>
+
+                {loadedFile.artwork ? (
+                  <ArtworkSection
+                    artwork={loadedFile.artwork.page}
+                    units={project.meta.units}
+                    reading={reading}
+                    onPage={(page) => {
+                      if (loadedFile.artwork) void loadArtwork(loadedFile.artwork.file, loadedFile.sourceType, page)
+                    }}
+                  />
+                ) : null}
 
                 {/* Embedded .3dClip preview + metadata */}
                 {loadedFile.clip3d ? (
@@ -779,8 +845,8 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
                   </div>
                 ) : null}
 
-                {/* Source Units; a picture has none, its size is typed in project units */}
-                {loadedFile.heightImage ? null : <div className="import-dialog__info-row">
+                {/* Source Units; a picture has none, its size is typed in project units, and artwork has the size of its page */}
+                {loadedFile.heightImage || loadedFile.artwork ? null : <div className="import-dialog__info-row">
                   <span>{td('dialogs.importGeometry.sourceUnits')}</span>
                   {isCamj ? (
                     <strong>{sourceUnits === 'inch' ? td('dialogs.common.inch') : td('dialogs.common.millimeter')}</strong>

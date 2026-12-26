@@ -19,12 +19,15 @@ import {
   classifyImportShapes,
   importDxfString,
   importSvgString,
+  isArtworkSourceType,
+  stripFileExtension,
   type ClassifiedShape,
   type ClassificationResult,
   type ImportGeometryMode,
   type ImportedShape,
   type ImportSourceType,
 } from '../../import'
+import { artworkShapes, type Artwork } from '../../import/artwork/artwork'
 import type { Units } from '../../utils/units'
 
 export interface UseImportGeometryAnalysisInput {
@@ -41,6 +44,8 @@ export interface UseImportGeometryAnalysisInput {
   geometryMode: ImportGeometryMode
   sourceUnitScale: number
   hasDxfLayers: boolean
+  /** The page that was read, for PDF, AI and EPS files. */
+  artwork: Artwork | undefined
 }
 
 export interface UseImportGeometryAnalysisOutput {
@@ -89,12 +94,22 @@ export function useImportGeometryAnalysis(
     geometryMode,
     sourceUnitScale,
     hasDxfLayers,
+    artwork,
   } = input
 
   const isSvgDxf = sourceType === 'svg' || sourceType === 'dxf'
 
   // ── parse (memoised — synchronous, pure computation) ──────────────────
   const parseCache: ParseCache = useMemo(() => {
+    if (artwork && isArtworkSourceType(sourceType)) {
+      const shapes = artworkShapes(artwork, {
+        name: stripFileExtension(fileName),
+        sourceType,
+        units: targetUnits,
+        layers: artwork.layers.length > 1 ? selectedLayers : null,
+      })
+      return { shapes, warnings: [], error: null }
+    }
     if (!isSvgDxf || !fileText || !sourceUnits) {
       return EMPTY_PARSE
     }
@@ -146,6 +161,7 @@ export function useImportGeometryAnalysis(
     hasDxfLayers,
     fileName,
     sourceUnitScale,
+    artwork,
   ])
 
   const cachedShapes = parseCache.shapes
@@ -157,12 +173,12 @@ export function useImportGeometryAnalysis(
     if (
       !cachedShapes ||
       !sourceType ||
-      (sourceType !== 'svg' && sourceType !== 'dxf')
+      (!isSvgDxf && !isArtworkSourceType(sourceType))
     ) {
       return null
     }
     return classifyImportShapes(cachedShapes, geometryMode, sourceType)
-  }, [cachedShapes, geometryMode, sourceType])
+  }, [cachedShapes, geometryMode, sourceType, isSvgDxf])
 
   return {
     cachedShapes,
