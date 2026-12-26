@@ -27,7 +27,7 @@
  *    via zero-copy sector skipping + Part B per-sheet × per-side scene graphs with
  *    cyclic `m_pParent` resolution)
  *
- * Never reads `Toolpaths/ToolpathData` (`~345 MiB`).
+ * Never reads `Toolpaths/ToolpathData` (`~345 MiB`); `toolpaths.ts` does, on import only.
  */
 
 import type { FlatFace } from '../../types/project'
@@ -1457,7 +1457,9 @@ async function parseCadEntity(
       layerGuidHex,
       sideUuid,
       sheetUuid,
-      mat3,
+      // Vectric stores the members where they are after any move or resize of the
+      // group. `mat3` only records that change; applying it would apply it twice.
+      mat3: IDENTITY_MAT3,
       children: [],
     }
     reader.registerObject(tag.objSlot, group)

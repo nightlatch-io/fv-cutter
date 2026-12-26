@@ -301,6 +301,7 @@ export const camDe: Record<keyof typeof camEn, string> = {
   'cam.operation.contourSpacing': 'Konturabstand',
   'cam.operation.stepoverRatio': 'Bahnabstand-Verhältnis',
   'cam.operation.followModelSurface': 'Modelloberfläche folgen',
+  'cam.operation.clearFlatAreas': 'Breite flache Bereiche räumen',
   'cam.operation.trochoidalRingPitch': 'Ringe {pitch} auseinander in einem Kanal von {width}',
   'cam.operation.scallopHeight': 'Riefenhöhe',
   'cam.operation.scallopHeightTooltip': 'Angestrebte Riefenhöhe zwischen benachbarten Schlichtbahnen eines Kugelfräsers.',

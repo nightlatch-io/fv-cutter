@@ -12,7 +12,7 @@
 
 ## 1. MS-CFB Container & Stream Catalog
 
-A `.crv3d` file begins with the standard 8-byte OLE2 signature `D0 CF 11 E0 A1 B1 1A E1`. Read `ObjectData` relief payloads lazily via sector-aligned stream slices and skip `Toolpaths/ToolpathData` completely so large files stay within browser memory budgets.
+A `.crv3d` file begins with the standard 8-byte OLE2 signature `D0 CF 11 E0 A1 B1 1A E1`. Read `ObjectData` relief payloads lazily via sector-aligned stream slices and read `Toolpaths/ToolpathData` only when a sheet is imported, up to a size cap, so large files stay within browser memory budgets.
 
 | Stream Path | Role |
 | :--- | :--- |
@@ -26,7 +26,7 @@ A `.crv3d` file begins with the standard 8-byte OLE2 signature `D0 CF 11 E0 A1 B
 | `VectorData/2dDataV2` | `vcCadLayer` layers, 2D vectors (`vdContour`), and `vcCadSheet` definitions |
 | `ModelObjects/ObjectData` | Part A (shared relief pool) + Part B (per-sheet × per-side scene graphs) |
 | `ModelSettings/Settings` | Modeling resolution / settings header |
-| `Toolpaths/ToolpathData` | Precomputed toolpath trees & meshes (skipped on import) |
+| `Toolpaths/ToolpathData` | Toolpath settings, tools, targets and precomputed moves (section 6) |
 | `Toolpaths/ToolpathDataEx` | Extended toolpath metadata |
 | `Toolpaths/Simulation` | Toolpath simulation state |
 
@@ -139,3 +139,16 @@ Class-specific suffixes:
     - `txtBlock` (`sub_ver=6`): `txtLine` -> `txtWord` -> `txtChar` (`vdContourGroup` glyph outlines + advance/origin/kerning metrics) + `txtBaseCurve` (`vdContour` baseline or curve guide), placed with `utParameterList` (`_txtblk*`) and `vcCadObject.mat3`.
     - `vcCadModelPreview` (`sub_ver=6`) / `vcCadToolpathPreview` (`sub_ver=4`): preview proxy bitmaps/contours (excluded from 2D CAD design vectors).
   - Footer: `16B active_layer_guid`, `<II u2=2|3, sheet_cnt>`, `sheet_cnt` × `vcCadSheet` (`ver=3|4`, `sheet_uuid`, `CStringW name`, `<I mat_ver=8><B is_metric><B flag>`, `bbox6 = [x0, y0, -thickness, x1, y1, 0.0]`, `16B`, `side_cnt` × `mcMaterialSideData`, `mcRotaryMaterialData`), and active sheet UUID.
+
+## 6. `Toolpaths/ToolpathData`
+
+An MFC `CArchive` stream. Move blocks differ per toolpath class, so the reader locates records by their strings instead of walking every object. Findings come from Aspire 11.5 and VCarve files with V-carve and profile toolpaths; points marked *unverified* had no sample.
+
+Each toolpath writes its name (`CStringW`), its tool, its target vectors, its settings, then the calculated sub-passes.
+
+- **Setting** (`utParameter`): name (`CStringW`), `u32` type, value. Types: `0`=`f64`, `1`=`i32`, `2`=`u8` bool, `3`=`CStringW`, `4`=16-byte GUID. Consecutive settings are 6 bytes apart (`<u16 class tag><u32 2>`), or 10 with a big class tag.
+- **Tool**, after the toolpath name and a class tag: `<u32 2><u32 type><f32 radius><f32 cone height><u32 ver 7|8><u8 in_mm><f64 diameter, stepdown, stepover, feed, plunge><u32 rate unit><u32 rpm><u32 number><u32 length><ASCII name>`. Type `1`=`mcEndMillTool`, `3`=`mcVBitTool`; the class is named only at its first use. V-bit angle is `2·atan(radius / cone height)`. Rate unit `4` is inches per minute; the rest are read as mm/s, mm/min, m/min, in/s, in/min, ft/min for `0`–`5` (*unverified* except `4`).
+- **Targets** (`veEntityGroup`): `<u32 2><u8 0><u32 count>` and `count` 16-byte GUIDs of `vcCadObject`s, which may be groups.
+- **Moves**: `<u32 0x20><u32 type><3f from><3f to>`, centred on the sheet with Z 0 at the surface. Not imported.
+
+Setting prefixes: `_vcpd` V-carve, `_ppd` profile, `_pkpd` pocket (also saved inside a V-carve, for its flat areas), `_mctdd` pass depths, `_mcrd` ramps, `_mcld` leads, `tabs` holding tabs. A page's `InMM` flag gives the unit of its lengths. `ToolpathType` names the kind, such as `VCarveToolpath`, `Profile Outside` or `Profile On`. `_ppdCutDirection` is `0` for climb and `1` for conventional. `_mcrdRampingConstraint` `0` is a ramp of fixed length.

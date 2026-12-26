@@ -550,6 +550,10 @@ function settingRows(operation: Operation, project: Project, tool: NormalizedToo
     )
   }
 
+  if (operation.kind === 'v_carve_medial' && operation.clearFlatAreas) {
+    rows.push({ label: translate('cam.operation.clearFlatAreas'), value: translate('booklet.value.enabled') })
+  }
+
   if (followSurfaceRough) {
     rows.push({ label: translate('cam.operation.followModelSurface'), value: translate('booklet.value.enabled') })
   }

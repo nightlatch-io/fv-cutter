@@ -227,7 +227,7 @@ test('Real .crv3d fixture parses lazily (skipping Toolpaths/ToolpathData) and co
   assert.ok(compRes.report.findings.some((f) => f.category === 'stock' && f.code === 'stock-imported' && f.status === 'mapped'))
   assert.ok(compRes.report.findings.some((f) => f.category === 'vectors' && f.code === 'vectors-converted' && f.status === 'mapped'))
   assert.ok(compRes.report.findings.some((f) => f.category === 'reliefs' && f.code === 'reliefs-tessellated' && f.status === 'mapped'))
-  assert.ok(compRes.report.findings.some((f) => f.category === 'toolpaths' && f.code === 'toolpaths-skipped' && f.status === 'unsupported'))
+  assert.ok(!compRes.report.findings.some((f) => f.category === 'toolpaths'), 'this file has no toolpaths to report')
 
   // Loading an imported project directly into the store with `markDirty: true` leaves it unsaved with no file path,
   // primes the mesh/chunk caches, and still round-trips identically through `saveProject()` -> `openProjectFromText()`.
@@ -1765,7 +1765,8 @@ test('crv_test.crv imports real VCarve Pro 13.005 cmMeshModel and both sheets en
   const defs1 = Object.values(res1.project.featureDefinitions ?? {})
   assert.equal(defs1.length, 18)
   assert.equal(defs1.filter((d) => d.operation === 'model').length, 1)
-  assert.equal(defs1.filter((d) => d.operation === 'line').length, 17)
+  assert.equal(defs1.filter((d) => d.operation === 'line').length, 16)
+  assert.equal(defs1.filter((d) => d.operation === 'add').length, 1, 'the profiled shape becomes the part to cut out')
   const assets1 = Object.values(res1.project.modelAssets ?? {})
   assert.equal(assets1.length, 1)
   assert.ok(assets1[0].triangleCount > 0)
@@ -1775,7 +1776,7 @@ test('crv_test.crv imports real VCarve Pro 13.005 cmMeshModel and both sheets en
     'stock-imported',
     'vectors-converted',
     'reliefs-tessellated',
-    'toolpaths-skipped',
+    'toolpaths-converted',
     'tabs-converted',
     'other-sheets-omitted',
   ] as const) {
@@ -1783,7 +1784,7 @@ test('crv_test.crv imports real VCarve Pro 13.005 cmMeshModel and both sheets en
   }
 
   const mod = await getManifoldModule()
-  assert.equal(buildCombinedModelSolid(mod, res1.project), null)
+  assert.notEqual(buildCombinedModelSolid(mod, res1.project), null)
 
   const res2 = await importCrv3dSheetProject(file, {
     baseProjectName: 'crv_test',
@@ -2396,7 +2397,9 @@ test('baseVer=10 dynamic subVer=1 entities distinguish vcCadObjectGroup from non
     writeUtUuid(sideUuid)
     b.u32(1) // boxVer = 1
     b.zeros(32) // bb4
-    b.mat3Identity()
+    // A resized group: its members are saved at their final size already.
+    if (guidSeed === 0x23) for (const v of [0.5, 0, 3, 0, 0.5, 4, 0, 0, 1]) b.f64(v)
+    else b.mat3Identity()
     writeUtUuid(sheetUuid)
     b.u32(subVer)
   }
@@ -2479,6 +2482,7 @@ test('baseVer=10 dynamic subVer=1 entities distinguish vcCadObjectGroup from non
   assert.equal(grp.children.length, 1)
   assert.equal(grp.children[0].kind, 'contour')
   assert.equal(grp.children[0].spans.length, 1)
+  assert.deepEqual(grp.mat3, IDENTITY_MAT3, 'the group transform must not be applied to its members again')
 })
 
 test('transformVectricReliefMeshInPlace matches fallback plan-Y, scale, Bottom flip, and chunk normals', () => {

@@ -181,6 +181,7 @@ export function operationComputationEquals(a: Operation, b: Operation): boolean 
     && (a.rotaryPassDirection ?? 'along') === (b.rotaryPassDirection ?? 'along')
     && (a.rotaryContinuousHelix ?? false) === (b.rotaryContinuousHelix ?? false)
     && (a.followModelSurface ?? false) === (b.followModelSurface ?? false)
+    && (a.clearFlatAreas ?? false) === (b.clearFlatAreas ?? false)
     && a.stockToLeaveRadial === b.stockToLeaveRadial
     && a.stockToLeaveAxial === b.stockToLeaveAxial
     && a.finishWalls === b.finishWalls

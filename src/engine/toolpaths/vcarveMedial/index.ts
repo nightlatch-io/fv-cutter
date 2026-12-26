@@ -24,7 +24,8 @@
  * heuristics, and zero-depth tips in sharp convex corners.
  *
  * Boundary sampling resolution is derived from each resolved region's scale;
- * `operation.maxCarveDepth` clamps the depth in wide areas.
+ * `operation.maxCarveDepth` clamps the depth in wide areas, and
+ * `operation.clearFlatAreas` clears the floor there (see ./flatAreas.ts).
  */
 
 import { findOperationTool } from '../../../toolPolicy'
@@ -42,6 +43,7 @@ import { executeDifference, polyTreeToRegions, updateBounds } from '../pocket'
 import { resolveRegionDomainArea } from '../regionDomain'
 import { buildRegionMask, splitFeatureTargets } from '../regions'
 import { resolvePocketRegions } from '../resolver'
+import { clearFlatArea, skeletonDeeperThan, vcarvePassDepths } from './flatAreas'
 import { computeMedialAxis } from './medialAxis'
 import { resolveMedialResolution } from './resolution'
 import { emitMedialToolpath } from './toolpath'
@@ -138,6 +140,16 @@ function generateVCarveMedialToolpathSingle(project: Project, operation: Operati
       operationId: operation.id,
       moves: [],
       warnings: [...resolved.warnings, { code: 'vBitInvalidSlope' }],
+      bounds: null,
+    }
+  }
+
+  const stepover = operation.stepover * tool.diameter
+  if (operation.clearFlatAreas && !(stepover > 0)) {
+    return {
+      operationId: operation.id,
+      moves: [],
+      warnings: [...resolved.warnings, { code: 'contourSpacingPositive' }],
       bounds: null,
     }
   }
@@ -248,21 +260,41 @@ function generateVCarveMedialToolpathSingle(project: Project, operation: Operati
         continue
       }
 
-      currentPosition = emitMedialToolpath(
-        graph,
-        {
-          topZ: band.topZ,
-          maxDepth: maxBandDepth,
-          slope,
-          safeZ,
-          simplifyTolerance: resolution * 0.25,
-          enableChainLinks: true,
-          redundancyTolerance: resolution * 0.75,
-          debugSource: operation.debugToolpath === true ? 'medial-axis' : undefined,
-        },
-        moves,
-        currentPosition,
-      )
+      const depths = operation.clearFlatAreas ? vcarvePassDepths(maxBandDepth, operation.stepdown) : [maxBandDepth]
+      for (const [pass, depth] of depths.entries()) {
+        if (operation.clearFlatAreas) {
+          currentPosition = clearFlatArea({
+            region,
+            wallInset: depth * slope,
+            // Earlier passes only make way for the last one: this spacing leaves
+            // ridges half a pass high, which the next pass takes with its floor.
+            stepover: pass === depths.length - 1 ? stepover : Math.max(stepover, (depth - (depths[pass - 1] ?? 0)) * slope),
+            z: band.topZ - depth,
+            safeZ,
+            units: project.meta.units,
+            direction: operation.cutDirection ?? 'conventional',
+            moves,
+            position: currentPosition,
+          })
+        }
+        const skeleton = pass === 0 ? graph : skeletonDeeperThan(graph, depths[pass - 1] * slope)
+        if (skeleton.nodes.length === 0) break
+        currentPosition = emitMedialToolpath(
+          skeleton,
+          {
+            topZ: band.topZ,
+            maxDepth: depth,
+            slope,
+            safeZ,
+            simplifyTolerance: resolution * 0.25,
+            enableChainLinks: true,
+            redundancyTolerance: resolution * 0.75,
+            debugSource: operation.debugToolpath === true ? 'medial-axis' : undefined,
+          },
+          moves,
+          currentPosition,
+        )
+      }
     }
   }
 

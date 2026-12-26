@@ -36,6 +36,7 @@ declare module 'clipper-lib' {
   interface ClipperStatic {
     new (): ClipperLike
     Area(poly: IntPoint[]): number
+    CleanPolygon(poly: IntPoint[], distance?: number): IntPoint[]
     SimplifyPolygon(poly: IntPoint[], fillType?: number): IntPoint[][]
   }
 

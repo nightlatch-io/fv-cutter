@@ -818,6 +818,64 @@ function testGeneratorTriangle(): void {
   console.log(`triangle: ${cuts.length} cuts PASSED`)
 }
 
+/** Depth left at a point by a V-bit that made these cuts (0 at the surface, negative below). */
+function carvedZ(cuts: ToolpathMove[], x: number, y: number, slope: number): number {
+  let lowest = 0
+  for (const { from, to } of cuts) {
+    const dx = to.x - from.x
+    const dy = to.y - from.y
+    const lengthSq = dx * dx + dy * dy
+    const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / lengthSq)) : 0
+    const distance = Math.hypot(from.x + dx * t - x, from.y + dy * t - y)
+    lowest = Math.min(lowest, from.z + (to.z - from.z) * t + distance / slope)
+  }
+  return lowest
+}
+
+function testClearFlatAreas(): void {
+  console.log('Testing flat-area clearing on a square with a standing island...')
+  const slope = Math.tan(Math.PI / 6)
+  const island: SketchFeature = { ...makeRectFeature('i1', 8, 8, 4, 4, -5), operation: 'add' }
+  const proj = baseProject([makeVBit()], [makeRectFeature('f1', 0, 0, 20, 20, -5), island])
+  const diameter = proj.tools[0].diameter
+  const spacing = 0.2
+  const settings = { maxCarveDepth: 2, stepdown: 0.7, stepover: spacing / diameter }
+  const plain = generateVCarveMedialToolpath(proj, makeVCarveMedialOp(['f1'], settings))
+  const off = generateVCarveMedialToolpath(proj, makeVCarveMedialOp(['f1'], { ...settings, clearFlatAreas: false }))
+  assert(JSON.stringify(plain.moves) === JSON.stringify(off.moves), 'switching the option off must not change the toolpath')
+
+  const result = generateVCarveMedialToolpath(proj, makeVCarveMedialOp(['f1'], { ...settings, clearFlatAreas: true }))
+  assertContinuity(result.moves)
+  const cuts = cutMoves(result.moves)
+  const ridge = spacing / slope
+  const inIsland = (x: number, y: number) => x > 8 && x < 12 && y > 8 && y < 12
+  let plainStanding = 0
+  for (let x = 0.25; x < 20; x += 0.5) {
+    for (let y = 0.25; y < 20; y += 0.5) {
+      const toOuter = Math.min(x, y, 20 - x, 20 - y)
+      const toIsland = Math.hypot(Math.max(8 - x, 0, x - 12), Math.max(8 - y, 0, y - 12))
+      const ideal = inIsland(x, y) ? 0 : -Math.min(2, Math.min(toOuter, toIsland) / slope)
+      const z = carvedZ(cuts, x, y, slope)
+      assert(z >= ideal - 0.02, `gouge at ${x},${y}: ${z} below ${ideal}`)
+      assert(z <= ideal + ridge, `left standing at ${x},${y}: ${z} above ${ideal}`)
+      if (carvedZ(cutMoves(plain.moves), x, y, slope) > ideal + ridge) plainStanding += 1
+    }
+  }
+  assert(plainStanding > 100, 'without the option the wide floor stays standing')
+
+  const flatDepths = [...new Set(cuts.filter((m) => m.from.z === m.to.z).map((m) => m.to.z.toFixed(3)))]
+  for (const depth of ['-0.667', '-1.333', '-2.000']) assert(flatDepths.includes(depth), `expected a pass at ${depth}, got ${flatDepths}`)
+  let reached = 0
+  for (const cut of cuts) {
+    assert(cut.to.z >= reached - 0.7 - 1e-6, `cut to ${cut.to.z} is more than one stepdown below ${reached}`)
+    reached = Math.min(reached, cut.to.z)
+  }
+
+  const noSpacing = generateVCarveMedialToolpath(proj, makeVCarveMedialOp(['f1'], { ...settings, stepover: 0, clearFlatAreas: true }))
+  assert(noSpacing.moves.length === 0 && noSpacing.warnings.some((w) => w.code === 'contourSpacingPositive'), 'zero spacing must be refused')
+  console.log(`flat areas: ${cuts.length} cuts PASSED`)
+}
+
 // ---------------------------------------------------------------------------
 // Driver
 // ---------------------------------------------------------------------------
@@ -845,6 +903,7 @@ try {
   testEmissionLinksNearbyChainEnds()
   testLinkRespectsClampedDepth()
   testGeneratorTriangle()
+  testClearFlatAreas()
   console.log('\nAll vcarveMedial tests PASSED.')
 } catch (e) {
   console.error(e)

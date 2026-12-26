@@ -266,7 +266,8 @@ export function dedupeProjectIds(project: Project): Project {
 export function normalizeOperation(rawOperation: Operation, project: Project, index: number): Operation {
   // Migrate the retired recursive skeleton op to the medial-axis op (issue
   // #279). Legacy parameters stay serialized for compatibility; the current
-  // medial generator derives resolution from geometry and ignores `stepover`.
+  // medial generator derives resolution from geometry and reads `stepover` only
+  // when `clearFlatAreas` is on.
   const operation: Operation = (rawOperation.kind as string) === 'v_carve_recursive'
     ? { ...rawOperation, kind: 'v_carve_medial' }
     : rawOperation
@@ -323,6 +324,11 @@ export function normalizeOperation(rawOperation: Operation, project: Project, in
     ...('followModelSurface' in operation ? {
       followModelSurface: operation.kind === 'rough_surface' && typeof operation.followModelSurface === 'boolean'
         ? operation.followModelSurface
+        : undefined,
+    } : {}),
+    ...('clearFlatAreas' in operation ? {
+      clearFlatAreas: operation.kind === 'v_carve_medial' && typeof operation.clearFlatAreas === 'boolean'
+        ? operation.clearFlatAreas
         : undefined,
     } : {}),
   }

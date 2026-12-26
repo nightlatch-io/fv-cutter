@@ -89,6 +89,7 @@ const OPERATION_FIELDS: Record<keyof Required<Operation>, FieldProbe> = {
   rotaryPassDirection: { role: 'computation', change: { rotaryPassDirection: 'around' } },
   rotaryContinuousHelix: { role: 'computation', change: { rotaryContinuousHelix: true } },
   followModelSurface: { role: 'computation', change: { followModelSurface: true } },
+  clearFlatAreas: { role: 'computation', change: { clearFlatAreas: true } },
   plasmaSide: { role: 'computation', change: { plasmaSide: 'inside' } },
   plasmaReverseDirection: { role: 'computation', change: { plasmaReverseDirection: true } },
   plasmaLeadIn: { role: 'computation', change: { plasmaLeadIn: 'line' } },

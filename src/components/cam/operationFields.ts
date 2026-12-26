@@ -70,7 +70,7 @@ export function showStepdown(operation: Operation): boolean {
     operation.kind === 'rotary_finish'
     || operation.kind === 'plasma_profile'
     || operation.kind === 'v_carve'
-    || operation.kind === 'v_carve_medial'
+    || (operation.kind === 'v_carve_medial' && operation.clearFlatAreas !== true)
     || operation.kind === 'drilling'
     || operation.kind === 'finish_surface_cleanup'
     || (operation.kind === 'finish_surface' && operation.pocketPattern === 'constant_scallop')
@@ -240,6 +240,7 @@ export const OPERATION_FIELD_IDS = [
   // Depth.
   'carveDepth',
   'maxCarveDepth',
+  'clearFlatAreas',
   'stepdown',
   'finishWalls',
   'finishFloor',
@@ -365,6 +366,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     paramRef: 'maxDepth',
     appliesTo: (operation) => operation.kind === 'v_carve' || operation.kind === 'v_carve_medial',
   },
+  { id: 'clearFlatAreas', group: 'depth', appliesTo: (operation) => operation.kind === 'v_carve_medial' },
   {
     id: 'stepdown',
     group: (operation) => operation.kind === 'finish_surface' ? 'advanced' : 'depth',
@@ -491,7 +493,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     // Waterline finishing spaces its rings adaptively, so a ratio means nothing.
     appliesTo: (operation, tool) => operation.kind !== 'follow_line'
       && operation.kind !== 'drilling'
-      && operation.kind !== 'v_carve_medial'
+      && (operation.kind !== 'v_carve_medial' || operation.clearFlatAreas === true)
       && operation.kind !== 'edge_route_inside'
       && operation.kind !== 'edge_route_outside'
       && !isWaterlineFinish(operation)
