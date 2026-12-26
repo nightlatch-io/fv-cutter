@@ -49,7 +49,7 @@ function lzw(source: PsFile, early: number): Uint8Array {
     while (held < size) {
       const byte = source.read()
       if (byte === -1) return out.bytes
-      bits = ((bits << 8) | byte) & 0xffffff
+      bits = ((bits << 8) | byte) & 0xffffff // theme-exempt: a bit mask
       held += 8
     }
     const code = (bits >> (held - size)) & ((1 << size) - 1)

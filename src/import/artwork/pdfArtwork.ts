@@ -313,7 +313,7 @@ class PageWalker {
             } else if (key === 'SMask' && value) this.recorder.note('masks')
           }
           break
-        case ops.setFillRGBColor: state.fillWhite = String(args[0]).toLowerCase() === '#ffffff'; break
+        case ops.setFillRGBColor: state.fillWhite = String(args[0]).toLowerCase() === '#ffffff'; break // theme-exempt: a color in the file
         case ops.setFillColorN:
         case ops.setFillTransparent: state.fillWhite = false; break
         case ops.beginText:

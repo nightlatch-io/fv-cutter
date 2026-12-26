@@ -1,8 +1,9 @@
 # INDEX — src/import/
 
-Geometry file importers: SVG, DXF, STL, OBJ, STEP, .3dClip, and .camj.
+Geometry file importers: SVG, DXF, PDF, AI, EPS, STL, OBJ, STEP, .3dClip, and .camj.
 
 ## Subfolders
+- [artwork/](artwork/INDEX.md) — PDF, Illustrator and EPS files as editable outlines, with layers and page choice
 - [vectric/](vectric/INDEX.md) — Vectric `.3dClip`, `.crv3d`, and `.crv` (VCarve / Cut2D) binary parsers, EOS-less LZMA1 decoder, relief compositor (including `cmMeshModel` 3D clipart), 2D contour/tab translator, worker mesher, and single-sheet `.camj` builder
 
 ## Files

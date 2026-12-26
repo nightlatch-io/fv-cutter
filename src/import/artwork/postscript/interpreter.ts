@@ -205,8 +205,7 @@ export class Interpreter {
 
   /** What a program does with a value it comes across: runs commands, keeps the rest. */
   step(value: PsValue): void {
-    this.steps += 1
-    if (this.steps > MAX_STEPS) throw new ArtworkError('too-complex')
+    this.count()
     if (value instanceof PsName && value.exec) this.runName(value.name)
     else if (value instanceof PsOperator) value.run(this)
     else this.stack.push(value)
@@ -224,6 +223,11 @@ export class Interpreter {
     // for the others the rest of the artwork is worth more than strictness.
     if (this.catching > 0) throw new PsError('undefined', name)
     this.options.recorder.note('unknown-commands')
+  }
+
+  private count(): void {
+    this.steps += 1
+    if (this.steps > MAX_STEPS) throw new ArtworkError('too-complex')
   }
 
   /** Runs a value even where `step` would keep it: a procedure, a program, an executable string. */
@@ -254,6 +258,8 @@ export class Interpreter {
 
   /** A loop's body: false once it asked to leave the loop. */
   loop(body: PsValue): boolean {
+    // An empty body has no steps of its own to count.
+    this.count()
     try {
       this.guarded(body)
       return true
