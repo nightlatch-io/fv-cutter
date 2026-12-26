@@ -743,6 +743,7 @@ test('Real metric multi-sheet .crv3d fixture preserves sheet names, datum offset
   assert.ok(Math.abs(resSheet2Mm.project.origin.x - 10) < 1e-4)
   assert.ok(Math.abs(resSheet2Mm.project.origin.y - 210) < 1e-4)
   assert.equal(resSheet2Mm.project.features.length, 1)
+  assert.equal(resSheet2Mm.project.meta.showFeatureInfo, false)
   assert.equal(Object.keys(resSheet2Mm.project.modelAssets).length, 0)
   const nonagonDef = resSheet2Mm.project.featureDefinitions[resSheet2Mm.project.features[0].definitionId]
   assert.equal(nonagonDef.kind, 'polygon')
