@@ -37,7 +37,6 @@ import {
 } from './traceImage'
 
 const between = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
-const middle = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 
 /** Neighbour bits run clockwise from the right; even bits share an edge with the sample. */
 function neighbourOffsets(width: number): number[] {
@@ -118,6 +117,8 @@ interface Junction {
   at: Point
   /** Half the width of the drawn stroke here. */
   half: number
+  /** Every fork joined into this one, where it was. */
+  forks: Point[]
 }
 
 /** A piece of skeleton between two junctions or ends. */
@@ -162,7 +163,7 @@ function readSkeleton(mask: Uint8Array, depth: Float32Array, width: number): Ske
     samples.push(i)
     if (ways(i).length === 2) continue
     index.set(i, junctions.length)
-    junctions.push({ at: place(i), half: depth[i] })
+    junctions.push({ at: place(i), half: depth[i], forks: [place(i)] })
   }
   const walked = new Set<number>()
   const seen = new Uint8Array(mask.length)
@@ -226,6 +227,18 @@ function dropStubs({ junctions, pieces }: Skeleton): Piece[] {
   return pieces.filter((piece) => !dropped.has(piece))
 }
 
+/**
+ * Two forks as one crossing, or null when they are too far apart for that. In
+ * dense shading every fork is close to the next, so all of them are measured,
+ * or one after another the whole drawing would shrink to a single point.
+ */
+function mergeForks(a: Junction, b: Junction): Junction | null {
+  const forks = [...a.forks, ...b.forks]
+  const at = forks.reduce((sum, p) => ({ x: sum.x + p.x / forks.length, y: sum.y + p.y / forks.length }), { x: 0, y: 0 })
+  const half = Math.max(a.half, b.half)
+  return forks.every((p) => between(p, at) <= half + 1) ? { at, half, forks } : null
+}
+
 /** Joins junctions closer than the stroke is wide: a crossing thins to two forks with a short bridge. */
 function joinForks(junctions: Junction[], pieces: Piece[]): Piece[] {
   let left = pieces
@@ -243,11 +256,14 @@ function joinForks(junctions: Junction[], pieces: Piece[]): Piece[] {
     for (const bridge of bridges) {
       const [a, b] = bridge.ends
       if (busy.has(a) || busy.has(b)) continue
+      const merged = mergeForks(junctions[a], junctions[b])
+      if (!merged) continue
       busy.add(a).add(b)
       moved.set(b, a)
       gone.add(bridge)
-      junctions[a] = { at: middle(junctions[a].at, junctions[b].at), half: Math.max(junctions[a].half, junctions[b].half) }
+      junctions[a] = merged
     }
+    if (gone.size === 0) return left
     left = left
       .filter((piece) => !gone.has(piece))
       .map((piece) => ({ ...piece, ends: [moved.get(piece.ends[0]) ?? piece.ends[0], moved.get(piece.ends[1]) ?? piece.ends[1]] }))
@@ -491,7 +507,7 @@ export function traceCenterlines(image: TraceImage, settings: TraceSettings): Tr
     .map((points) => ({ points, closed: true, freeEnds: [false, false] }))
   const connected = new Set(skeleton.pieces.flatMap(({ ends }) => ends))
   // A dot has no direction: a short level line marks its place.
-  const dot = ({ at, half }: Junction): Line => (
+  const dot = ({ at, half }: Pick<Junction, 'at' | 'half'>): Line => (
     { points: [{ x: at.x - half / 2, y: at.y }, { x: at.x + half / 2, y: at.y }], closed: false, freeEnds: [false, false] }
   )
   junctions.forEach((junction, i) => {

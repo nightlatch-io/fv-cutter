@@ -219,7 +219,7 @@ export function PictureTraceSection({ image, previewUrl, form, stock, units, onC
       </div>
       <label className="import-dialog__info-row">
         <span>{t('dialogs.importGeometry.traceMode')}</span>
-        <select value={form.mode} onChange={(event) => onChange(changeTraceMode(form, event.target.value as TraceMode))} data-testid="trace-mode">
+        <select value={form.mode} onChange={(event) => onChange(changeTraceMode(image, form, event.target.value as TraceMode))} data-testid="trace-mode">
           {MODES.map(({ mode: value, label }) => <option key={value} value={value}>{t(label)}</option>)}
         </select>
       </label>
