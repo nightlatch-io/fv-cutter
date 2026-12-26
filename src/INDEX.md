@@ -34,6 +34,7 @@ Application source. React + TypeScript + Zustand. Tauri-wrapped for desktop.
 - [test/](test/INDEX.md) — shared helpers for constructing strict current-format test projects
 
 ## Loose files
+- `projectLinks.ts` — FV cutter's own web addresses, for About and the error screens
 - `pointRoundoverGeometry.ts` — the on-axis roundover section, its radius at cutting height, and validation for stored cutter profiles.
 - `bowlTrayGeometry.ts` — shared dimensions and cutting-edge section for the Bowl / tray bit (#1286).
 - `taperedBallGeometry.ts` — shared profile geometry, C1 tangency, reach, and validation for tapered ball endmills (`tapered_ball_endmill`); `taperedBallGeometry.test.ts` covers tangency, inverse reach, and boundary checks.

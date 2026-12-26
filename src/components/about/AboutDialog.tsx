@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { LICENSE_URL, RELEASES_URL, REPO_URL, SITE_URL } from '../../projectLinks'
 import { useEffect, useMemo, useState } from 'react'
 import { useRestoreCanvasFocus } from '../../utils/useRestoreCanvasFocus'
 import { loadVersionInfo, type VersionInfo } from '../../utils/version'
@@ -25,10 +26,6 @@ interface AboutDialogProps {
   onClose: () => void
 }
 
-const REPO_URL = 'https://github.com/nightlatch-io/fv-cutter'
-const RELEASES_URL = 'https://github.com/nightlatch-io/fv-cutter/releases'
-const SITE_URL = 'https://github.com/nightlatch-io/fv-cutter#readme'
-const LICENSE_URL = 'https://github.com/nightlatch-io/fv-cutter/blob/main/LICENSE'
 const SPONSOR_URL = 'https://buymeacoffee.com/purecutcnc'
 
 function formatDate(iso?: string): string | null {

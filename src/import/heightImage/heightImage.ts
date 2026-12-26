@@ -15,7 +15,7 @@
  */
 
 /**
- * Reads a PNG or JPG into brightness samples and turns those into a height
+ * Reads a picture (PNG, JPG, BMP, GIF, WEBP or TIFF) into brightness samples and turns those into a height
  * grid (issue #1506). White is high and black is low, unless inverted.
  */
 
@@ -24,6 +24,7 @@ import type { DecodedReliefGrid } from '../vectric/clip3d'
 import { HeightImageError } from './errors'
 import { heightCurveLookup, isHeightCurve, isLinearHeightCurve, type HeightCurve } from './heightCurve'
 import { decodePng, isPng, readPngHeader } from './png'
+import { decodeTiff, isTiff } from './tiff'
 
 /** Largest picture read, in pixels. */
 export const MAX_IMAGE_PIXELS = 64_000_000
@@ -47,6 +48,8 @@ export interface HeightImage {
   gray: Float32Array
   /** Opacity 0 to 1, or null when the picture is fully opaque. */
   alpha: Float32Array | null
+  /** Color without the opacity, three bytes a sample. */
+  rgb?: Uint8Array
 }
 
 /** All lengths in project units. */
@@ -71,6 +74,7 @@ function createSampler(width: number, height: number) {
   const rows = Math.max(1, Math.round(height * scale))
   const gray = new Float32Array(cols * rows)
   const alpha = new Float32Array(cols * rows)
+  const color = new Float32Array(cols * rows * 3)
   const count = new Uint32Array(cols * rows)
   let coloredPixels = 0
   let transparent = false
@@ -78,18 +82,23 @@ function createSampler(width: number, height: number) {
     add(x: number, y: number, r: number, g: number, b: number, a: number): void {
       const at = Math.floor((y * rows) / height) * cols + Math.floor((x * cols) / width)
       gray[at] += (0.2126 * r + 0.7152 * g + 0.0722 * b) * a
+      color[at * 3] += r * a
+      color[at * 3 + 1] += g * a
+      color[at * 3 + 2] += b * a
       alpha[at] += a
       count[at] += 1
       if (a < 1) transparent = true
       if (a > 0 && Math.max(r, g, b) - Math.min(r, g, b) > COLOR_DIFFERENCE) coloredPixels += 1
     },
     finish(bitDepth: number): HeightImage {
+      const rgb = new Uint8Array(color.length)
       for (let i = 0; i < count.length; i += 1) {
+        for (let c = i * 3; alpha[i] > 0 && c < i * 3 + 3; c += 1) rgb[c] = Math.round((color[c] / alpha[i]) * 255)
         gray[i] /= count[i]
         alpha[i] /= count[i]
       }
       return {
-        width, height, bitDepth, cols, rows, gray,
+        width, height, bitDepth, cols, rows, gray, rgb,
         alpha: transparent ? alpha : null,
         colored: coloredPixels > width * height * COLOR_SHARE,
       }
@@ -102,7 +111,7 @@ function assertSize(width: number, height: number): void {
   if (width * height > MAX_IMAGE_PIXELS) throw new HeightImageError({ code: 'too-large', limit: MAX_IMAGE_PIXELS / 1e6 })
 }
 
-/** JPG, through the browser: 8 bits is all the format holds. */
+/** Everything but PNG and TIFF, through the browser: 8 bits is all these formats hold. */
 async function decodeWithBrowser(bytes: Uint8Array): Promise<HeightImage> {
   let bitmap: ImageBitmap
   try {
@@ -123,12 +132,14 @@ async function decodeWithBrowser(bytes: Uint8Array): Promise<HeightImage> {
     if (!context) throw new HeightImageError({ code: 'unreadable' })
     for (let top = 0; top < height; top += strip) {
       const lines = Math.min(strip, height - top)
+      // GIF and WEBP can be transparent, and would show the strip before through.
+      context.clearRect(0, 0, width, strip)
       context.drawImage(bitmap, 0, -top)
       const { data } = context.getImageData(0, 0, width, lines)
       for (let y = 0; y < lines; y += 1) {
         for (let x = 0; x < width; x += 1) {
           const at = (y * width + x) * 4
-          sampler.add(x, top + y, data[at] / 255, data[at + 1] / 255, data[at + 2] / 255, 1)
+          sampler.add(x, top + y, data[at] / 255, data[at + 1] / 255, data[at + 2] / 255, data[at + 3] / 255)
         }
       }
     }
@@ -140,12 +151,40 @@ async function decodeWithBrowser(bytes: Uint8Array): Promise<HeightImage> {
 
 export async function readHeightImage(buffer: ArrayBuffer): Promise<HeightImage> {
   const bytes = new Uint8Array(buffer)
+  if (isTiff(bytes)) {
+    const picture = await decodeTiff(buffer, assertSize)
+    const sampler = createSampler(picture.width, picture.height)
+    for (let y = 0; y < picture.height; y += 1) {
+      for (let x = 0; x < picture.width; x += 1) sampler.add(x, y, ...picture.pixel(x, y))
+    }
+    return sampler.finish(picture.bitDepth)
+  }
   if (!isPng(bytes)) return decodeWithBrowser(bytes)
   const { width, height } = readPngHeader(bytes)
   assertSize(width, height)
   const sampler = createSampler(width, height)
   const header = await decodePng(bytes, sampler.add)
   return sampler.finish(header.bitDepth)
+}
+
+/** The picture as something the browser can show: the file itself, or a redrawn copy of a TIFF. */
+export async function heightImagePreview(image: HeightImage, bytes: ArrayBuffer): Promise<Blob> {
+  const { cols, rows, rgb, alpha } = image
+  if (!isTiff(new Uint8Array(bytes)) || !rgb) return new Blob([bytes])
+  const canvas = document.createElement('canvas')
+  canvas.width = cols
+  canvas.height = rows
+  const context = canvas.getContext('2d')
+  if (!context) throw new HeightImageError({ code: 'unreadable' })
+  const pixels = context.createImageData(cols, rows)
+  for (let i = 0; i < cols * rows; i += 1) {
+    pixels.data.set(rgb.subarray(i * 3, i * 3 + 3), i * 4)
+    pixels.data[i * 4 + 3] = Math.round((alpha ? alpha[i] : 1) * 255)
+  }
+  context.putImageData(pixels, 0, 0)
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new HeightImageError({ code: 'unreadable' }))))
+  })
 }
 
 /** Throws a typed error for the first setting that cannot be used. */

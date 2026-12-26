@@ -25,9 +25,9 @@ import type { FeatureOperation, Point, SketchProfile } from '../../types/project
 import type { HeightImage } from '../heightImage/heightImage'
 import { transformProfile } from '../normalize'
 import type { ClassifiedShape } from '../types'
-import { fitClosedOutline } from './fitOutline'
+import { fitClosedOutline, type FitOptions } from './fitOutline'
 
-export type TraceImage = Pick<HeightImage, 'width' | 'height' | 'cols' | 'rows' | 'gray' | 'alpha'>
+export type TraceImage = Pick<HeightImage, 'width' | 'height' | 'cols' | 'rows' | 'gray' | 'alpha' | 'rgb'>
 
 /** More shapes than this is noise rather than a design, and would only slow the project down. */
 export const MAX_TRACED_SHAPES = 1000
@@ -52,6 +52,8 @@ export interface TracedOutline {
   /** The boundary of an opening inside a marked area. */
   hole: boolean
   area: number
+  /** The traced color as `#rrggbb`, when tracing by color. */
+  color?: string
 }
 
 export type TraceResult =
@@ -62,7 +64,7 @@ export type TraceResult =
 export type TraceUse = 'carve' | 'cutout' | 'lines'
 
 /** How strongly each sample is marked, 0 to 1. */
-function markLevels(image: TraceImage, invert: boolean): Float32Array {
+export function markLevels(image: TraceImage, invert: boolean): Float32Array {
   const { gray, alpha } = image
   // `gray` already carries the opacity, so transparent samples come out 0 either way.
   return invert ? gray : gray.map((value, i) => (alpha ? alpha[i] : 1) - value)
@@ -99,6 +101,11 @@ function bestThreshold(levels: Float32Array): number {
   return best < 0 ? 0.5 : ((from + to + 1) / 2) / (bins - 1)
 }
 
+/** The cutoff that best divides the picture for this side. */
+export function bestCutoff(image: TraceImage, invert: boolean): number {
+  return bestThreshold(markLevels(image, invert))
+}
+
 /** Starting settings read from the picture: its best cutoff, and the lighter side when the background is dark. */
 export function suggestTrace(image: TraceImage): Pick<TraceSettings, 'threshold' | 'invert'> {
   const { cols, rows } = image
@@ -125,7 +132,7 @@ export function suggestTrace(image: TraceImage): Pick<TraceSettings, 'threshold'
 }
 
 /** Blurred levels with an unmarked border one sample wide, so every boundary closes. */
-function paddedLevels(levels: Float32Array, cols: number, rows: number, sigma: number): Float32Array {
+export function paddedLevels(levels: Float32Array, cols: number, rows: number, sigma: number): Float32Array {
   const radius = Math.max(1, Math.ceil(sigma * 2.5))
   const kernel = Float32Array.from({ length: radius * 2 + 1 }, (_, i) => Math.exp(-((i - radius) ** 2) / (2 * sigma * sigma)))
   const total = kernel.reduce((sum, weight) => sum + weight, 0)
@@ -233,52 +240,74 @@ function signedArea(points: Point[]): number {
   return sum / 2
 }
 
-export function traceImage(image: TraceImage, settings: TraceSettings): TraceResult {
+/** The finished size of one sample. */
+export function sampleSize(image: TraceImage, width: number): Point {
+  return { x: width / image.cols, y: (width * image.height) / image.width / image.rows }
+}
+
+export function hasUsableSize({ width, smallest }: Pick<TraceSettings, 'width' | 'smallest'>): boolean {
+  return width > 0 && Number.isFinite(width) && smallest >= 0
+}
+
+/** Outlines round the samples above `threshold`, in no particular order. */
+export function outlineLevels(
+  image: TraceImage,
+  levels: Float32Array,
+  threshold: number,
+  settings: Pick<TraceSettings, 'smoothing' | 'smallest' | 'width'>,
+): { points: Point[]; area: number }[] {
   const { cols, rows } = image
-  const { threshold, invert, width } = settings
-  if (!(width > 0) || !Number.isFinite(width) || !(settings.smallest >= 0) || !(threshold > 0 && threshold < 1)) {
-    return { ok: false, reason: 'invalid-size', count: 0 }
-  }
-  const smoothing = Math.min(MAX_SMOOTHING, Math.max(0, settings.smoothing))
-  const levels = paddedLevels(markLevels(image, invert), cols, rows, 0.3 + smoothing * 0.25)
-  const scaleX = width / cols
-  const scaleY = (width * image.height) / image.width / rows
+  const scale = sampleSize(image, settings.width)
   // Under four samples there is no shape left to see, whatever the finished size.
-  const smallestArea = Math.max(4, settings.smallest ** 2 / (scaleX * scaleY))
-  const found = boundaries(levels, cols + 2, rows + 2, threshold)
+  const smallestArea = Math.max(4, settings.smallest ** 2 / (scale.x * scale.y))
+  return boundaries(paddedLevels(levels, cols, rows, 0.3 + clampSmoothing(settings.smoothing) * 0.25), cols + 2, rows + 2, threshold)
     .map((points) => ({ points, area: signedArea(points) }))
     .filter(({ area }) => Math.abs(area) >= smallestArea)
+}
+
+export function clampSmoothing(smoothing: number): number {
+  return Math.min(MAX_SMOOTHING, Math.max(0, smoothing))
+}
+
+export function fitOptions(smoothing: number): FitOptions {
+  return {
+    tolerance: 0.3 + clampSmoothing(smoothing) * 0.12,
+    cornerAngle: ((45 + clampSmoothing(smoothing) * 6) * Math.PI) / 180,
+    cornerReach: 4,
+  }
+}
+
+/** An outline in samples as a finished shape. */
+export function finishOutline({ points, area }: { points: Point[]; area: number }, scale: Point, smoothing: number): TracedOutline {
+  return {
+    profile: transformProfile(fitClosedOutline(points, fitOptions(smoothing)), { a: scale.x, b: 0, c: 0, d: scale.y, e: 0, f: 0 }),
+    hole: area < 0,
+    area: Math.abs(area) * scale.x * scale.y,
+  }
+}
+
+export function traceImage(image: TraceImage, settings: TraceSettings): TraceResult {
+  const { threshold, invert, width, smoothing } = settings
+  if (!hasUsableSize(settings) || !(threshold > 0 && threshold < 1)) return { ok: false, reason: 'invalid-size', count: 0 }
+  const found = outlineLevels(image, markLevels(image, invert), threshold, settings)
     // Containers before what they contain: the project folds features in order.
     .sort((a, b) => Math.abs(b.area) - Math.abs(a.area))
   if (found.length === 0) return { ok: false, reason: 'empty', count: 0 }
   if (found.length > MAX_TRACED_SHAPES) return { ok: false, reason: 'too-many', count: found.length }
-
-  const toFinished = { a: scaleX, b: 0, c: 0, d: scaleY, e: 0, f: 0 }
-  const fit = {
-    tolerance: 0.3 + smoothing * 0.12,
-    cornerAngle: ((45 + smoothing * 6) * Math.PI) / 180,
-    cornerReach: 4,
-  }
-  return {
-    ok: true,
-    outlines: found.map(({ points, area }) => ({
-      profile: transformProfile(fitClosedOutline(points, fit), toFinished),
-      hole: area < 0,
-      area: Math.abs(area) * scaleX * scaleY,
-    })),
-  }
+  const scale = sampleSize(image, width)
+  return { ok: true, outlines: found.map((outline) => finishOutline(outline, scale, smoothing)) }
 }
 
-/** Traced outlines as shapes to import, moved by `offset`, in one folder named after the picture. */
+/** Traced outlines as shapes to import, moved by `offset`, in a folder named after the picture, or one for each color. */
 export function tracedShapes(outlines: TracedOutline[], use: TraceUse, name: string, offset: Point): ClassifiedShape[] {
   const operation = (hole: boolean): FeatureOperation => {
     if (use === 'lines') return 'line'
     return (use === 'carve') === hole ? 'add' : 'subtract'
   }
-  return outlines.map(({ profile, hole }, sourceIndex) => ({
-    name,
+  return outlines.map(({ profile, hole, color }, sourceIndex) => ({
+    name: color ? `${name} ${color}` : name,
     sourceType: 'image',
-    layerName: name,
+    layerName: color ? `${name} ${color}` : name,
     profile: transformProfile(profile, { a: 1, b: 0, c: 0, d: 1, e: offset.x, f: offset.y }),
     operation: operation(hole),
     sourceIndex,

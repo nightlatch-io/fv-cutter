@@ -43,11 +43,12 @@ import type { Units } from '../../utils/units'
 import { useImportGeometryAnalysis } from './useImportGeometryAnalysis'
 import { ImportGeometryModeSection } from './ImportGeometryModeSection'
 import { HeightImageError } from '../../import/heightImage/errors'
-import { readHeightImage, type HeightImage } from '../../import/heightImage/heightImage'
+import { heightImagePreview, readHeightImage, type HeightImage } from '../../import/heightImage/heightImage'
 import { MAX_SAVED_PICTURE_BYTES } from '../../import/heightImage/savedHeightImage'
 import { HeightImageSection } from './HeightImageSection'
 import { EMPTY_HEIGHT_IMAGE_FORM, defaultHeightImageForm, heightImageErrorMessage, parseHeightImageForm } from './heightImageForm'
-import { traceImage, tracedShapes } from '../../import/trace/traceImage'
+import { tracedShapes } from '../../import/trace/traceImage'
+import { tracePicture } from '../../import/trace/tracePicture'
 import { PictureTraceSection } from './PictureTraceSection'
 import {
   EMPTY_PICTURE_TRACE_FORM,
@@ -75,7 +76,7 @@ interface LoadedImportFile {
   step?: StepUnitInspection
   /** Parsed container metadata and embedded PNG preview, for .3dClip files only. */
   clip3d?: Clip3dInspection
-  /** Decoded samples, an object URL for the thumbnail and the file itself, for PNG and JPG files only. */
+  /** Decoded samples, an object URL for the thumbnail and the file itself, for pictures only. */
   heightImage?: { image: HeightImage; previewUrl: string; bytes: ArrayBuffer }
 }
 
@@ -271,13 +272,14 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
     try {
       const bytes = await file.arrayBuffer()
       const image = await readHeightImage(bytes)
+      const preview = await heightImagePreview(image, bytes)
       if (loadId !== loadIdRef.current) return
       resetDialogState()
       setLoadedFile({
         fileName: file.name,
         text: '',
         sourceType: 'image',
-        heightImage: { image, previewUrl: URL.createObjectURL(file), bytes },
+        heightImage: { image, previewUrl: URL.createObjectURL(preview), bytes },
         inspection: {
           layers: [], warnings: [], sourceUnitScale: 1, detectedUnits: project.meta.units, unitsReliable: true, summary: '',
         },
@@ -499,17 +501,17 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
       } else if (tracing && loadedFile.heightImage) {
         const { image } = loadedFile.heightImage
         const settings = parsePictureTraceForm(pictureTraceForm)
-        const traced = traceImage(image, settings)
+        const traced = tracePicture(image, settings)
         if (!traced.ok) {
-          setDialogError(pictureTraceErrorMessage(traced, td, languageTag))
+          setDialogError(pictureTraceErrorMessage(traced, td, languageTag, settings.mode))
           setBusy(false)
           return
         }
         const shapes = tracedShapes(
           traced.outlines,
-          pictureTraceForm.use,
+          settings.mode === 'centerlines' ? 'lines' : pictureTraceForm.use,
           stripFileExtension(loadedFile.fileName),
-          pictureTraceOffset(image, settings.width, project.stock),
+          pictureTraceOffset(image, settings, project.stock),
         )
         createdIds = importShapes({ fileName: loadedFile.fileName, sourceType: 'image', shapes, classified: shapes })
         if (createdIds.length === 0) {
@@ -752,9 +754,12 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
                 ) : null}
                 {loadedFile.heightImage && tracing ? (
                   <PictureTraceSection
+                    // Another picture starts afresh, without the last one's outlines.
+                    key={loadedFile.heightImage.previewUrl}
                     image={loadedFile.heightImage.image}
                     previewUrl={loadedFile.heightImage.previewUrl}
                     form={pictureTraceForm}
+                    stock={project.stock}
                     units={project.meta.units}
                     onChange={setPictureTraceForm}
                   />

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { RELEASES_URL, SITE_URL } from '../projectLinks'
 import { useI18n } from '../i18n/i18nContext'
 
 export function UnsupportedMobileScreen() {
@@ -25,8 +26,8 @@ export function UnsupportedMobileScreen() {
         <h1>{t('mobileBlocker.title')}</h1>
         <p>{t('mobileBlocker.body')}</p>
         <div className="unsupported-mobile-actions">
-          <a href="https://purecutcnc.github.io/downloads.html">{t('mobileBlocker.downloads')}</a>
-          <a href="https://purecutcnc.github.io/">{t('mobileBlocker.website')}</a>
+          <a href={RELEASES_URL}>{t('mobileBlocker.downloads')}</a>
+          <a href={SITE_URL}>{t('mobileBlocker.website')}</a>
         </div>
       </div>
     </main>
