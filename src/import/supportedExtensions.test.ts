@@ -32,29 +32,32 @@ function assert(cond: boolean, msg: string): void {
 // ── Constants ──
 
 assert(
-  SUPPORTED_IMPORT_EXTENSIONS.length === 16,
-  'SUPPORTED_IMPORT_EXTENSIONS has 16 entries'
+  SUPPORTED_IMPORT_EXTENSIONS.length === 19,
+  'SUPPORTED_IMPORT_EXTENSIONS has 19 entries'
 )
 assert(
   SUPPORTED_IMPORT_EXTENSIONS[0] === 'svg' &&
   SUPPORTED_IMPORT_EXTENSIONS[1] === 'dxf' &&
-  SUPPORTED_IMPORT_EXTENSIONS[2] === 'stl' &&
-  SUPPORTED_IMPORT_EXTENSIONS[3] === 'obj' &&
-  SUPPORTED_IMPORT_EXTENSIONS[4] === 'step' &&
-  SUPPORTED_IMPORT_EXTENSIONS[5] === 'stp' &&
-  SUPPORTED_IMPORT_EXTENSIONS[6] === '3dclip' &&
-  SUPPORTED_IMPORT_EXTENSIONS[7] === 'camj' &&
-  SUPPORTED_IMPORT_EXTENSIONS[8] === 'png' &&
-  SUPPORTED_IMPORT_EXTENSIONS[9] === 'jpg' &&
-  SUPPORTED_IMPORT_EXTENSIONS[10] === 'jpeg' &&
-  SUPPORTED_IMPORT_EXTENSIONS.slice(11).join() === 'bmp,gif,webp,tif,tiff',
-  'SUPPORTED_IMPORT_EXTENSIONS contains svg,dxf,stl,obj,step,stp,3dclip,camj,png,jpg,jpeg,bmp,gif,webp,tif,tiff in order'
+  SUPPORTED_IMPORT_EXTENSIONS[2] === 'pdf' &&
+  SUPPORTED_IMPORT_EXTENSIONS[3] === 'ai' &&
+  SUPPORTED_IMPORT_EXTENSIONS[4] === 'eps' &&
+  SUPPORTED_IMPORT_EXTENSIONS[5] === 'stl' &&
+  SUPPORTED_IMPORT_EXTENSIONS[6] === 'obj' &&
+  SUPPORTED_IMPORT_EXTENSIONS[7] === 'step' &&
+  SUPPORTED_IMPORT_EXTENSIONS[8] === 'stp' &&
+  SUPPORTED_IMPORT_EXTENSIONS[9] === '3dclip' &&
+  SUPPORTED_IMPORT_EXTENSIONS[10] === 'camj' &&
+  SUPPORTED_IMPORT_EXTENSIONS[11] === 'png' &&
+  SUPPORTED_IMPORT_EXTENSIONS[12] === 'jpg' &&
+  SUPPORTED_IMPORT_EXTENSIONS[13] === 'jpeg' &&
+  SUPPORTED_IMPORT_EXTENSIONS.slice(14).join() === 'bmp,gif,webp,tif,tiff',
+  'SUPPORTED_IMPORT_EXTENSIONS contains svg,dxf,pdf,ai,eps,stl,obj,step,stp,3dclip,camj,png,jpg,jpeg,bmp,gif,webp,tif,tiff in order'
 )
 
 // The browser accept list and the desktop picker filter both derive from this.
 assert(
-  importAccept(importPickerExtensions([])) === '.svg,.dxf,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff',
-  'nothing ticked accepts .svg,.dxf,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff'
+  importAccept(importPickerExtensions([])) === '.svg,.dxf,.pdf,.ai,.eps,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff',
+  'nothing ticked accepts .svg,.dxf,.pdf,.ai,.eps,.stl,.obj,.step,.stp,.3dclip,.camj,.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff'
 )
 
 // ── File type checkboxes (issue #1513) ──
@@ -73,6 +76,9 @@ assert(
 
 assert(detectImportSourceType('part.svg') === 'svg', 'part.svg → svg')
 assert(detectImportSourceType('part.dxf') === 'dxf', 'part.dxf → dxf')
+assert(detectImportSourceType('logo.PDF') === 'pdf', 'logo.PDF → pdf')
+assert(detectImportSourceType('logo.ai') === 'ai', 'logo.ai → ai')
+assert(detectImportSourceType('logo.eps') === 'eps', 'logo.eps → eps')
 assert(detectImportSourceType('model.stl') === 'stl', 'model.stl → stl')
 assert(detectImportSourceType('mesh.obj') === 'obj', 'mesh.obj → obj')
 assert(detectImportSourceType('relief.3dclip') === '3dclip', 'relief.3dclip → 3dclip')

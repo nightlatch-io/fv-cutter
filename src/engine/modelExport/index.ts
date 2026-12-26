@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import { dxfExportFormat } from './dxf'
+import { epsExportFormat } from './eps'
 import { stlExportFormat } from './stl'
 import { svgExportFormat } from './svg'
 import type { ModelExportFormat } from './types'
@@ -37,11 +39,14 @@ export {
   writeBinaryStl,
   type STLExportOptions,
 } from './stl'
+export { designLines, designLinesBounds } from './designLines'
 export { SVG_DEFAULT_OPTIONS, svgExportFormat, type SvgExportOptions } from './svg'
 
 export const MODEL_EXPORT_FORMATS: ModelExportFormat[] = [
   stlExportFormat as ModelExportFormat,
   svgExportFormat as ModelExportFormat,
+  dxfExportFormat as ModelExportFormat,
+  epsExportFormat as ModelExportFormat,
 ]
 
 export function getModelExportFormat(id: string): ModelExportFormat | null {

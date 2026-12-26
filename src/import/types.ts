@@ -17,10 +17,10 @@
 import type { FeatureOperation, SketchProfile } from '../types/project'
 import type { Units } from '../utils/units'
 
-export type ImportSourceType = 'svg' | 'dxf' | 'stl' | 'obj' | 'step' | '3dclip' | 'camj' | 'image'
+export type ImportSourceType = 'svg' | 'dxf' | 'pdf' | 'ai' | 'eps' | 'stl' | 'obj' | 'step' | '3dclip' | 'camj' | 'image'
 
 /** Accepted file extensions; `stp` is the other spelling of `step`. Pictures are read as height images. */
-export const SUPPORTED_IMPORT_EXTENSIONS = ['svg', 'dxf', 'stl', 'obj', 'step', 'stp', '3dclip', 'camj', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff'] as const
+export const SUPPORTED_IMPORT_EXTENSIONS = ['svg', 'dxf', 'pdf', 'ai', 'eps', 'stl', 'obj', 'step', 'stp', '3dclip', 'camj', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff'] as const
 
 const PICTURE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff']
 
@@ -30,6 +30,9 @@ export type ImportExtension = typeof SUPPORTED_IMPORT_EXTENSIONS[number]
 export const IMPORT_FILE_TYPES: readonly { label: string; extensions: readonly ImportExtension[] }[] = [
   { label: 'SVG', extensions: ['svg'] },
   { label: 'DXF', extensions: ['dxf'] },
+  { label: 'PDF', extensions: ['pdf'] },
+  { label: 'AI', extensions: ['ai'] },
+  { label: 'EPS', extensions: ['eps'] },
   { label: 'STL', extensions: ['stl'] },
   { label: 'OBJ', extensions: ['obj'] },
   { label: 'STEP', extensions: ['step', 'stp'] },
@@ -62,9 +65,9 @@ export interface ImportedShape {
   sourceType: ImportSourceType
   layerName: string | null
   profile: SketchProfile
-  /** SVG paint intent: element has visible fill (including inherited). */
+  /** SVG and artwork paint intent: element has visible fill (including inherited). */
   hasFill?: boolean
-  /** SVG paint intent: element has visible stroke (including inherited). */
+  /** SVG and artwork paint intent: element has visible stroke (including inherited). */
   hasStroke?: boolean
 }
 
@@ -116,6 +119,11 @@ export interface ImportContext {
    * Shapes with a null layerName are always included regardless of this filter.
    */
   layerFilter?: string[] | null
+}
+
+/** Drawings that come as pages, read by `artwork/`. */
+export function isArtworkSourceType(sourceType: ImportSourceType | undefined): sourceType is 'pdf' | 'ai' | 'eps' {
+  return sourceType === 'pdf' || sourceType === 'ai' || sourceType === 'eps'
 }
 
 export function detectImportSourceType(fileName: string): ImportSourceType | null {
