@@ -634,6 +634,8 @@ test.describe('height image import', () => {
     await dialog.locator('input[type="file"]').setInputFiles({
       name: 'ramp.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64'),
     })
+    // An 8-bit picture is offered as cutting lines first.
+    await dialog.locator('[data-testid="import-picture-use"]').selectOption('relief')
     await expect(dialog.locator('[data-testid="import-image-summary"]')).toContainText('48 × 48 px · 8-bit')
     await expect(dialog.locator('[data-testid="import-image-steps"]')).toBeVisible()
     await dialog.locator('.dialog-footer .btn-primary').click()

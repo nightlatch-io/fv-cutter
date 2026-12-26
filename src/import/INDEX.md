@@ -13,6 +13,7 @@ Geometry file importers: SVG, DXF, STL, OBJ, STEP, .3dClip, and .camj.
 - `stepImportClient.ts` — main-thread client: byte and triangle caps (with the measurements they came from), a one-shot worker per import, cancellation by `terminate()`, typed failures
 - `stepProtocol.ts` — STEP failure codes and worker message validation
 - `heightImage/` — PNG/JPG depth maps as reliefs (issue #1506): `png.ts` (every PNG colour type and bit depth, because a canvas gives only 8 bits), `heightImage.ts` (picture → averaged samples → `DecodedReliefGrid`: invert, smoothing, transparent = bare base), `heightImageMesh.ts` (meshed by `vectric/heightfieldMesh.ts`, relaxing to at most 0.1 mm of surface error), `heightImage.worker.ts` / `heightImageClient.ts` (one worker per import), `errors.ts`. `heightCurve.ts` (grey level → height, a monotone cubic that never overshoots its points, #1508), `heightImagePreview.ts` (shaded preview and histogram for the dialogs), `savedHeightImage.ts` (the picture and settings kept on the mesh asset as `modelAssets[id].heightImage`, up to 10 MB). The result is stored as an STL-style mesh, which stays authoritative
+- `trace/` — PNG/JPG pictures as cutting lines (FV cutter): `traceImage.ts` (automatic cutoff, marching-squares boundaries with holes, roles for carving, cutting out or plain lines) and `fitOutline.ts` (corners kept sharp, the rest fitted with few beziers). Decoding is shared with `heightImage/`
 - `classifier.ts` — pure nesting classifier: determines import roles and exposes the shared smallest-strict-container operation inference used by manual closed-feature defaults
 - `normalize.ts` — profile normalization, affine transforms, degenerate-profile detection, and `createImportedFeature` builder
 - `svg.ts` — SVG parser: path/shape/text extraction, unit handling, paint-intent tracking (fill/stroke)
@@ -23,6 +24,7 @@ Geometry file importers: SVG, DXF, STL, OBJ, STEP, .3dClip, and .camj.
 - `index.ts` — barrel re-exports
 
 ## Tests
+- `trace/traceImage.test.ts` — traced size, place, holes, roles, node counts, dark and transparent backgrounds, and refusals
 - `supportedExtensions.test.ts` — accepted import extensions, accept string, and case-insensitive source-type detection
 - `svg.test.ts` — SVG paint-intent: inherited/default fill, stroke-only, fill+stroke, inline style precedence, open geometry intent
 - `classifier.test.ts` — nesting classifier: Paths/Solid regions/Auto modes, SVG paint intent, alternating nesting, smallest container, cross-layer nesting, ambiguity warnings, and manual-operation inference
