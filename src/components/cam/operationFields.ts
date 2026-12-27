@@ -251,6 +251,7 @@ export const OPERATION_FIELD_IDS = [
   'inlayPocketDepth',
   'inlayPlugDepth',
   'inlaySurfaceGap',
+  'inlayPlugBorder',
   'inlayMargin',
   'inlayFitGap',
   'carveDepth',
@@ -383,7 +384,8 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   { id: 'inlayPocketDepth', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' },
   { id: 'inlayPlugDepth', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' },
   { id: 'inlaySurfaceGap', group: 'depth', appliesTo: isVCarveInlay },
-  { id: 'inlayMargin', group: 'depth', appliesTo: isVCarveInlay },
+  { id: 'inlayPlugBorder', group: 'depth', appliesTo: isVCarveInlay },
+  { id: 'inlayMargin', group: 'depth', appliesTo: (operation) => isVCarveInlay(operation) && operation.inlay?.plugBorder !== 'drawn' },
   { id: 'inlayFitGap', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' && !isVCarveInlay(operation) },
   {
     id: 'carveDepth',

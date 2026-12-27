@@ -62,6 +62,7 @@ export const warningsFr: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsTool': 'Une incrustation nécessite une fraise plate ou une fraise en V ; une incrustation droite nécessite une fraise plate',
   'warnings.inlayNeedsVBit': 'Cette incrustation nécessite une coupe active à la fraise en V pour fixer l’angle de la paroi',
   'warnings.inlayDepthInvalid': 'Vérifiez les dimensions de l’incrustation : profondeurs, écart et bordure doivent être supérieurs à zéro, et le bouchon ne peut pas descendre plus bas que la poche',
+  'warnings.inlayNeedsBorder': 'La bordure du bouchon doit être une forme dessinée, mais aucune forme sélectionnée n’entoure les autres ; sélectionnez aussi la forme de la bordure',
   'warnings.inlayNothingToClear': 'La fraise plate n’entre nulle part dans cette incrustation ; la fraise en V usine tout',
   'warnings.inlayOffStock': 'Cette pièce de l’incrustation se trouve hors du brut ; agrandissez le brut ou déplacez la forme sur une zone libre',
   'warnings.noToolAssigned': 'Aucun outil n’est affecté à cette opération',

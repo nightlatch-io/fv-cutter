@@ -23,7 +23,7 @@ import { circleProfile, newProject, polygonProfile, rectProfile, type FeatureFol
 import { syncFeatureTreeProject } from '../../store/helpers/normalize'
 import { CfbArchive, byteSliceSourceFromBytes } from './cfb'
 import { addVectricOperations, planVectricToolpaths, type VectricToolpathPlan } from './toolpathOperations'
-import { isToolpath, parseVectricToolpaths, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
+import { isToolpath, parseVectricToolpaths, toolpathName, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
 
 const PROFILED_GUID = 'e20c66e139c6b54ebb843e6e1d30c076'
 
@@ -96,6 +96,11 @@ test('a further pass of a toolpath is not a toolpath of its own', () => {
   assert.equal(isToolpath(new Map([['EditingDialog', '?'], ['ToolpathType', 'Profile Outside']])), true)
 })
 
+test('a pocket made with the newer dialog keeps its name', () => {
+  assert.equal(toolpathName(new Map([['_mtpkpdBaseName', 'Location holes']])), 'Location holes')
+  assert.equal(toolpathName(new Map([['mcBaseToolpathName', 'Inlay 1'], ['_vcpdToolpathName', 'Inlay 1 [Clear 1]']])), 'Inlay 1 [Clear 1]')
+})
+
 test('damaged toolpath data never throws', async () => {
   const bytes = await fixtureToolpathData()
   assert.deepEqual(parseVectricToolpaths(new Uint8Array(0), () => true), [])
@@ -116,6 +121,46 @@ test('a V-carve with a flat depth clears its wide areas', () => {
   assert.equal(operation.plungeFeed, 20)
   assert.equal(project.tools[0].vBitAngle, 60)
   assert.ok(Math.abs(lowestZ(project, 0) - 0.8) < 1e-6)
+})
+
+/** The four toolpaths Aspire makes for a V-carve inlay, 0.44 deep with 0.04 of glue and 0.05 between the boards. */
+function inlayToolpaths(plugGuids: string[]): VectricToolpath[] {
+  return ([['Inlay 1 - Plug', 2, plugGuids], ['Inlay 1', 1, ['art']]] as const).flatMap(([base, part, guids]) => {
+    const settings = {
+      mcBaseToolpathName: base, VInlayType: part, VInlayPocketDepth: 0.44, VInlayGlueGap: 0.04, VInlaySurfaceClearance: 0.05,
+      _vcpdStartDepth: 0, _vcpdDoFlatBottom: true, _vcpdFlatDepth: 0.44, _pkpdCutDepth: 0.44, _pkpdDoRaster: true, _pkpdRasterAngle: 30,
+    }
+    return [
+      toolpath(`${base} [Clear 1]`, 'AreaClearToolpath', settings, [...guids]),
+      toolpath(base, 'VCarveToolpath', settings, [...guids], { ...V_BIT, diameter: 1 }),
+    ]
+  })
+}
+
+test('a V-carve inlay keeps its pocket, plug and sizes together', () => {
+  const { plan, project } = convert([square('art', 1, 1, 2), square('copy', 6, 6, 2), square('edge', 5, 5, 4)], inlayToolpaths(['copy', 'edge']))
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  assert.deepEqual(project.operations.map(({ kind }) => kind), ['inlay', 'inlay', 'inlay', 'inlay'])
+  assert.deepEqual(project.operations.map(({ inlay }) => inlay?.part), ['plug', 'plug', 'pocket', 'pocket'])
+  assert.equal(new Set(project.operations.map(({ inlay }) => inlay?.groupId)).size, 1)
+  const { pocketDepth, plugDepth, surfaceGap, plugBorder, style } = project.operations[0].inlay!
+  assert.deepEqual({ pocketDepth, plugDepth, surfaceGap, plugBorder, style }, { pocketDepth: 0.44, plugDepth: 0.4, surfaceGap: 0.05, plugBorder: 'drawn', style: 'v_carve' })
+  assert.equal(project.operations[0].pocketPattern, 'parallel')
+  for (const [index, z] of [0.55, 0.55, 0.56, 0.56].entries()) {
+    assert.ok(Math.abs(lowestZ(project, index) - z) < 1e-6, `cut ${index} reaches ${lowestZ(project, index)}`)
+  }
+})
+
+test('separate inlays, and a plug alone on its sheet, stay separate', () => {
+  const [clear, walls] = inlayToolpaths(['copy', 'edge'])
+  const { project } = convert([square('copy', 6, 6, 2), square('edge', 5, 5, 4)], [clear, walls])
+  assert.deepEqual(project.operations.map(({ inlay }) => inlay?.part), ['plug', 'plug'])
+  assert.ok(lowestZ(project, 1) < 1)
+  const other = inlayToolpaths(['copy', 'edge']).slice(2).map((item) => ({
+    ...item, name: item.name.replace('Inlay 1', 'Inlay 2'), settings: new Map([...item.settings, ['mcBaseToolpathName', 'Inlay 2']]),
+  }))
+  const both = convert([square('art', 1, 1, 2), square('copy', 6, 6, 2), square('edge', 5, 5, 4)], [...inlayToolpaths(['copy', 'edge']), ...other]).project
+  assert.equal(new Set(both.operations.map(({ inlay }) => inlay?.groupId)).size, 2)
 })
 
 test('one shape used by two toolpaths is copied when they need different cuts', () => {

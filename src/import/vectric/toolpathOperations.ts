@@ -33,7 +33,7 @@ import type { ClipperPath } from '../../engine/toolpaths/types'
 import { featureHasClosedGeometry } from '../../text'
 import { flattenFeatureToClipperPath, offsetClipperPaths } from '../../store/helpers/clipping'
 import { defaultOperationForTarget } from '../../store/helpers/operationDefaults'
-import { polygonProfile, rectProfile, type Point, type FeatureFolder, type Operation, type OperationKind, type Project, type SketchFeature, type Stock, type Tool } from '../../types/project'
+import { polygonProfile, rectProfile, type Point, type FeatureFolder, type InlayPart, type Operation, type OperationKind, type Project, type SketchFeature, type Stock, type Tool } from '../../types/project'
 import type { Units } from '../../utils/units'
 import type { ProjectConversionFinding } from '../projectImporters'
 import type { VectricSetting, VectricToolpath, VectricToolRecord } from './toolpaths'
@@ -83,6 +83,9 @@ export interface VectricToolpathPlan {
 /** Deeper cuts below the stock are far more likely a wrong thickness than a through cut. */
 const MAX_SPOILBOARD_CUT_IN = 3 / 25.4
 
+/** Only used if the drawn border is switched off later. */
+const DEFAULT_INLAY_MARGIN_IN = 5 / 25.4
+
 const round = (value: number): number => Number(value.toFixed(6))
 
 /** Reads the settings of one dialog page; `_ppdInMM` and its siblings give the unit of that page's lengths. */
@@ -128,11 +131,62 @@ function rampAngle(drop: number, length: number): number {
   return Number(Math.min(45, Math.max(0.1, (Math.atan(drop / length) * 180) / Math.PI)).toFixed(2))
 }
 
+/** Null for a V-carve that is not half of an inlay. */
+function inlayPart({ settings }: VectricToolpath): InlayPart | null {
+  const type = settings.get('VInlayType')
+  return type === 1 ? 'pocket' : type === 2 ? 'plug' : null
+}
+
+/** The pocket and the plug of one Vectric inlay share this. */
+function inlayKey(toolpath: VectricToolpath): string {
+  const sizes = ['VInlayPocketDepth', 'VInlayGlueGap', 'VInlaySurfaceClearance'].map((key) => toolpath.settings.get(key))
+  return JSON.stringify([baseName(toolpath).replace(/ - Plug$/, ''), ...sizes])
+}
+
+/** Vectric draws the plug's mirrored outlines and its border itself, so the shapes are used as they are. */
+function inlaySettings(toolpath: VectricToolpath, { siblings, unitScale }: CutContext): CutSettings | null {
+  const page = settingsPage(toolpath.settings, '_vcpd')
+  const scale = (toolpath.settings.get('_vcpdInMM') === true ? 1 / 25.4 : 1)
+  const inches = (key: string): number => {
+    const value = toolpath.settings.get(key)
+    return typeof value === 'number' && Number.isFinite(value) ? value * scale : 0
+  }
+  const part = inlayPart(toolpath)!
+  const pocketDepth = inches('VInlayPocketDepth')
+  const plugDepth = pocketDepth - inches('VInlayGlueGap')
+  const surfaceGap = inches('VInlaySurfaceClearance')
+  if (!(plugDepth > 0) || !(surfaceGap > 0)) return null
+  const groups = [...new Set(siblings.filter(inlayPart).map(inlayKey))]
+  const index = groups.indexOf(inlayKey(toolpath))
+  return {
+    kind: 'inlay',
+    startDepth: page.inches('StartDepth'),
+    cutDepth: part === 'pocket' ? pocketDepth : plugDepth + surfaceGap,
+    patch: {
+      ...pocketPattern(settingsPage(toolpath.settings, '_pkpd')),
+      ...(/^areacleartoolpath$/i.test(toolpath.type) ? {} : { pass: 'finish' }),
+      inlay: {
+        groupId: index === 0 ? 'inlay' : `inlay ${index + 1}`,
+        part,
+        style: 'v_carve',
+        pocketDepth: round(pocketDepth * unitScale),
+        plugDepth: round(plugDepth * unitScale),
+        surfaceGap: round(surfaceGap * unitScale),
+        margin: round(DEFAULT_INLAY_MARGIN_IN * unitScale),
+        plugBorder: 'drawn',
+        fitGap: 0,
+      },
+    },
+    omitted: false,
+  }
+}
+
 function vCarveSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
   const { stockThicknessIn, unitScale, hasModels, siblings } = context
   const page = settingsPage(toolpath.settings, '_vcpd')
   // Following a 3D surface has no equivalent, and a flat carve would cut at the wrong height.
   if (page.flag('ProjectToolpath') && hasModels) return null
+  if (inlayPart(toolpath)) return inlaySettings(toolpath, context)
   const startDepth = page.inches('StartDepth')
   const flat = page.flag('DoFlatBottom')
   const cutDepth = flat ? page.inches('FlatDepth') : stockThicknessIn - startDepth

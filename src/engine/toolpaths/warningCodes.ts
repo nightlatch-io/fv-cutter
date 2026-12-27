@@ -93,6 +93,7 @@ export type ToolpathWarningCode =
   | 'inlayNeedsTool'
   | 'inlayNeedsVBit'
   | 'inlayDepthInvalid'
+  | 'inlayNeedsBorder'
   | 'inlayNothingToClear'
   | 'inlayOffStock'
   // v-carve medial

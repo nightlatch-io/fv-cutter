@@ -16,6 +16,9 @@
 
 /** Run with: npx tsx src/engine/toolpaths/signCuts/inlay.test.ts */
 
+import { mesaModelFeature } from '../../../test/waterlineMesaFixture'
+import { DEFAULT_CLIPPER_SCALE } from '../geometry'
+import { tidyArea } from './inlay'
 import { computeOperationToolpath } from '../generateOperation'
 import type { InlaySettings, Operation, Point, SketchFeature } from '../../../types/project'
 import { assert, MILL, near, rect, shape, signOperation, signProject, surfaceAt, THICKNESS, V60 } from './signCutTestKit'
@@ -31,13 +34,14 @@ const ART: Point[] = [
 const MIRROR = 200
 
 /** Runs the four operations of an inlay, with the plug on a mirrored copy of the art. */
-function inlay(patch: Partial<InlaySettings>, options: { mill?: boolean; art?: SketchFeature[] } = {}) {
+function inlay(patch: Partial<InlaySettings>, options: { mill?: boolean; art?: SketchFeature[]; border?: Point[] } = {}) {
   const art = options.art ?? [shape('art', ART, 'line')]
   const copies = art.map((feature) => shape(
     `${feature.id}-plug`,
     feature.sketch.profile.segments.map((segment) => ({ x: MIRROR - (segment as { to: Point }).to.x, y: (segment as { to: Point }).to.y })),
     feature.operation,
   ))
+  if (options.border) copies.push(shape('border', options.border, 'line'))
   const project = signProject([...art, ...copies])
   const straight = patch.style === 'straight'
   const add = (part: 'pocket' | 'plug', toolId: string) => {
@@ -59,7 +63,7 @@ function inlay(patch: Partial<InlaySettings>, options: { mill?: boolean; art?: S
   return { pocket: generate('pocket'), plug: generate('plug') }
 }
 
-function codes(cuts: ReturnType<typeof inlay>['pocket']): string[] {
+function codes(cuts: Pick<ReturnType<typeof inlay>['pocket'][number], 'warnings'>[]): string[] {
   return cuts.flatMap(({ warnings }) => warnings.map(({ code }) => code))
 }
 
@@ -115,6 +119,60 @@ for (const mill of [true, false]) {
   assert(clearances(cuts, 4, grid).every((gap) => gap > -0.06), 'a letter O fits')
   const flat = inlay({ style: 'straight' }, { art: ring })
   assert(surfaceAt(flat.plug, { x: MIRROR - 53, y: 60 }) < THICKNESS - 3.9, 'a straight plug has its hole cut')
+}
+{
+  // Art on the plug side spans x 120 to 160 and y 40 to 80.
+  const cuts = inlay({ plugBorder: 'drawn' }, { border: rect(110, 32, 60, 56) })
+  assert(codes(cuts.pocket).length === 0 && codes(cuts.plug).length === 0, `drawn border: no warnings, got ${codes(cuts.pocket)} ${codes(cuts.plug)}`)
+  near(surfaceAt(cuts.plug, { x: MIRROR - 60, y: 48 }), THICKNESS, 0.001, 'drawn border: the plug keeps its face')
+  near(surfaceAt(cuts.plug, { x: 113, y: 85 }), THICKNESS - 6, 0.001, 'drawn border: cleared up to the shape')
+  near(surfaceAt(cuts.plug, { x: 107, y: 60 }), THICKNESS, 0.001, 'drawn border: nothing cut past the shape')
+  near(surfaceAt(cuts.pocket, { x: 60, y: 48 }), THICKNESS - 5, 0.001, 'drawn border: the pocket is unchanged')
+  const inside = grid.filter(({ x, y }) => x > 38 && x < 82 && y > 38 && y < 82)
+  assert(clearances(cuts, 4, inside).every((gap) => gap > -0.06), 'drawn border: the plug fits')
+
+  const wide = inlay({ plugBorder: 'drawn' }, { mill: false, border: rect(110, 32, 291, 56) })
+  assert(!codes(wide.plug).includes('inlayOffStock'), 'only the plug itself has to be on the board')
+  const bare = inlay({ plugBorder: 'drawn' })
+  assert(codes(bare.plug).every((code) => code === 'inlayNeedsBorder') && bare.plug.every(({ moves }) => moves.length === 0), `a plug without its border is refused, got ${codes(bare.plug)}`)
+}
+{
+  // A disc around a figure of eight: the floor narrows to crescents only a little wider than the end mill.
+  const arc = (cx: number, cy: number, r: number, from: number, to: number): Point[] => (
+    Array.from({ length: 160 }, (_, i) => from + ((to - from) * i) / 159).map((a) => ({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }))
+  )
+  const eight = [...arc(60, 54, 6.9, -Math.PI * 1.22, Math.PI * 0.22), ...arc(60, 65, 6.1, -Math.PI * 0.27, Math.PI * 1.27)]
+  const art = [shape('disc', arc(60, 60, 17.5, 0, Math.PI * 1.99), 'line'), shape('eight', eight, 'line')]
+  const cuts = inlay({ pocketDepth: 4, plugDepth: 3.5, surfaceGap: 1 }, { art })
+  assert(codes(cuts.pocket).length === 0, `crescents: no warnings, got ${codes(cuts.pocket)}`)
+  for (let y = 50; y <= 70; y += 1) {
+    for (const side of [-1, 1]) near(surfaceAt(cuts.pocket, { x: 60 + side * 10.7, y }), THICKNESS - 4, 0.4, `crescent floor at ${side}, ${y}`)
+  }
+  const count = [cuts.pocket[1], cuts.plug[1]].map(({ moves }) => moves.length)
+  assert(Math.max(...count) < 20_000, `the V-bit's rings do not gather points, got ${count}`)
+}
+{
+  const outline = (...points: [number, number][]) => points.map(([X, Y]) => ({ X: X * DEFAULT_CLIPPER_SCALE, Y: Y * DEFAULT_CLIPPER_SCALE }))
+  const kept = tidyArea([
+    outline([0, 0], [10, 0], [10, 10], [0, 10]),
+    outline([5, 5], [5, 5.01], [5.004, 5.005]),
+    outline([1, 1], [9, 1.0005], [9, 1]),
+    outline([3, 3], [3, 3.2], [3.2, 3.2], [3.2, 3]),
+  ], 0.002)
+  assert(kept.length === 2, `slivers go and a small real island stays, got ${kept.length} outlines`)
+}
+for (const topZ of [18, 30]) {
+  // The board also holds a relief, as when the inlay goes in before the relief is carved.
+  const board = signProject([mesaModelFeature({ span: 120, topZ }), shape('art', rect(40, 40, 30, 30), 'line')])
+  const cuts = [MILL, V60].map((cutter) => {
+    const operation = signOperation(board, 'inlay', ['art'], cutter.id, { id: cutter.id, stepover: cutter === MILL ? 0.4 : 0.02, inlay: SETTINGS })
+    board.operations.push(operation)
+    return { cutter, operation }
+  }).map(({ cutter, operation }) => ({ cutter, ...computeOperationToolpath(board, operation)!.result }))
+  assert(codes(cuts).length === 0, `inlay over a relief ${topZ} high: no warnings, got ${codes(cuts)}`)
+  near(surfaceAt(cuts, { x: 55, y: 55 }), THICKNESS - 5, 0.001, `inlay over a relief ${topZ} high: the floor is cut`)
+  const travel = cuts.map(({ moves }) => Math.max(...moves.map(({ to }) => to.z)))
+  assert(travel.every((z) => z > Math.max(THICKNESS, topZ)), `travel clears the relief, got ${travel}`)
 }
 {
   const refused = (code: string, patch: Partial<InlaySettings>) => {

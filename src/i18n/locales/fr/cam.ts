@@ -474,6 +474,7 @@ export const camFr: Record<keyof typeof camEn, string> = {
   'cam.inlay.plugCutDepth': 'Profondeur de coupe du bouchon',
   'cam.inlay.surfaceGap': 'Écart entre les planches',
   'cam.inlay.margin': 'Bordure autour du bouchon',
+  'cam.inlay.drawnBorder': 'Utiliser la forme extérieure comme bordure du bouchon',
   'cam.inlay.fitGap': 'Jeu de chaque côté',
   'cam.inlay.shared': 'Les dimensions s’appliquent à toutes les coupes de cette incrustation.',
   'cam.opDesc.chamfer.title': 'Chanfrein',
