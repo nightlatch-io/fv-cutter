@@ -164,5 +164,7 @@ How the settings turn into motion:
 - `ProjectToolpath` drops the cut onto the 3D model. It has no effect on a sheet without one.
 - A V-carve can save **further passes** as records with a tool and moves, whose only setting is `EditingDialog` = `?`. They belong to the toolpath before them.
 - **Fluting** is taken from the profile flag `_ppdDoFluting`. No sample has it switched on, so this is *unverified*, and the ramp settings are unknown: the cut gets the default ramp and the report says so.
-- **Inlay**: no sample. `_ppdInlayStepDepth` and `_ppdInlayStepWidth` appear in every profile page; their meaning is *unverified*. Not imported.
+- **V-carve inlay** (Aspire 12): a pocket and a plug, each a `VCarveToolpath` with its `AreaClearToolpath`. `VInlayType` is `1` for the pocket and `2` for the plug, whose name ends in ` - Plug`. `VInlayPocketDepth`, `VInlayGlueGap` (plug to pocket floor) and `VInlaySurfaceClearance` (between the boards) are in the unit of `_vcpdInMM`. The plug has its own mirrored vectors, often on another sheet, and its last target is the border to clear up to. In the saved moves the plug has the drawn outline at `pocket depth - glue gap` below its face and is cut `surface clearance` deeper.
+- **Straight inlay**: no sample. `_ppdInlayStepDepth` and `_ppdInlayStepWidth` appear in every profile page; their meaning is *unverified*. Not imported.
+- **Arc moves** have type `4` and carry the centre as `<2f>` 52 bytes after the start of the move.
 - A **chamfer** (`uiChamferDialog`) is followed by a `Profile Outside` of the same name without targets. Not imported.

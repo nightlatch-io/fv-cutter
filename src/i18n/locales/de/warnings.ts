@@ -69,6 +69,7 @@ export const warningsDe: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsTool': 'Eine Einlage braucht einen Schaftfräser oder V-Nutfräser; eine gerade Einlage braucht einen Schaftfräser',
   'warnings.inlayNeedsVBit': 'Diese Einlage braucht einen aktivierten V-Nutfräser-Schnitt, der den Wandwinkel festlegt',
   'warnings.inlayDepthInvalid': 'Einlagenmaße prüfen: Tiefen, Abstand und Rand müssen größer als null sein, und der Einsatz darf nicht tiefer als die Tasche sein',
+  'warnings.inlayNeedsBorder': 'Als Rand des Einsatzes ist eine gezeichnete Form eingestellt, aber keine ausgewählte Form umschließt die anderen; auch die Randform auswählen',
   'warnings.inlayNothingToClear': 'Der Schaftfräser passt nirgends in diese Einlage; der V-Nutfräser fräst alles',
   'warnings.inlayOffStock': 'Dieses Teil der Einlage liegt außerhalb des Rohteils; Rohteil vergrößern oder die Form auf freies Material verschieben',
   'warnings.noToolAssigned': 'Dieser Operation ist kein Werkzeug zugewiesen',

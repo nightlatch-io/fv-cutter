@@ -474,6 +474,7 @@ export const camEs: Record<keyof typeof camEn, string> = {
   'cam.inlay.plugCutDepth': 'Profundidad de corte del tapón',
   'cam.inlay.surfaceGap': 'Separación entre tableros',
   'cam.inlay.margin': 'Borde alrededor del tapón',
+  'cam.inlay.drawnBorder': 'Usar la forma exterior como borde del tapón',
   'cam.inlay.fitGap': 'Holgura por lado',
   'cam.inlay.shared': 'Las medidas se aplican a todos los cortes de esta incrustación.',
   'cam.opDesc.chamfer.title': 'Chaflán',

@@ -69,6 +69,7 @@ export const warningsEn = {
   'warnings.inlayNeedsTool': 'An inlay needs a flat end mill or a V-bit; a straight inlay needs a flat end mill',
   'warnings.inlayNeedsVBit': 'This inlay needs an enabled V-bit cut to set its wall angle',
   'warnings.inlayDepthInvalid': 'Check the inlay sizes: depths, gap and border must be greater than zero, and the plug cannot go deeper than the pocket',
+  'warnings.inlayNeedsBorder': 'The plug’s border is set to a drawn shape, but no selected shape surrounds the others; select the border shape too',
   'warnings.inlayNothingToClear': 'The end mill fits nowhere in this inlay; the V-bit cuts all of it',
   'warnings.inlayOffStock': 'This part of the inlay lies off the stock; make the stock larger or move the shape onto free stock',
   'warnings.noToolAssigned': 'No tool assigned to this operation',

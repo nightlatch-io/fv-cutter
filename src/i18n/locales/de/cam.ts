@@ -508,6 +508,7 @@ export const camDe: Record<keyof typeof camEn, string> = {
   'cam.inlay.plugCutDepth': 'Frästiefe des Einsatzes',
   'cam.inlay.surfaceGap': 'Abstand zwischen den Platten',
   'cam.inlay.margin': 'Rand um den Einsatz',
+  'cam.inlay.drawnBorder': 'Äußerste Form als Rand des Einsatzes verwenden',
   'cam.inlay.fitGap': 'Spiel je Seite',
   'cam.inlay.shared': 'Die Maße gelten für alle Schnitte dieser Einlage.',
   'cam.opDesc.chamfer.title': 'Fase',

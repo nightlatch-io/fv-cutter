@@ -66,6 +66,7 @@ export const warningsZhCN: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsTool': '镶嵌需要平底立铣刀或 V刀；直壁镶嵌需要平底立铣刀',
   'warnings.inlayNeedsVBit': '此镶嵌需要一个已启用的 V刀切割来确定壁面角度',
   'warnings.inlayDepthInvalid': '请检查镶嵌尺寸：深度、间隙和边距必须大于零，且嵌件不能比凹槽件更深',
+  'warnings.inlayNeedsBorder': '嵌件边界设为已绘制的形状，但所选形状中没有一个包围其他形状；请同时选择边界形状',
   'warnings.inlayNothingToClear': '平底立铣刀无法进入此镶嵌的任何位置；全部由 V刀切割',
   'warnings.inlayOffStock': '镶嵌的这个部件位于毛坯之外；请加大毛坯或将形状移到空余位置',
   'warnings.noToolAssigned': '此加工操作未指定刀具',
