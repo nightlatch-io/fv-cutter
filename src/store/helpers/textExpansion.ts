@@ -126,6 +126,7 @@ export function expandTextFeature(
           constraints: [],
         },
         operation: shape.operation,
+        layerId: textFeature.layerId,
         z_top: textFeature.z_top,
         z_bottom: textFeature.z_bottom,
         authoringFace: textFeature.authoringFace,

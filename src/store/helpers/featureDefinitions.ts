@@ -236,6 +236,7 @@ export function createFeatureInstance(
     // A draft carries no face until the workspace stamps one; it is Top.
     authoringFace: feature.authoringFace ?? 'top',
     folderId: feature.folderId,
+    ...(feature.layerId ? { layerId: feature.layerId } : {}),
     visible: feature.visible,
     locked: feature.locked,
   }

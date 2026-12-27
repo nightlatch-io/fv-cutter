@@ -17,6 +17,7 @@
 @import './styles/layout.css';
 @import './styles/dialog.css';
 @import './styles/canvas-workflow.css';
+@import './styles/drawing.css';
 @import './styles/face.css';
 @import './styles/properties.css';
 @import './styles/model-recognition.css';

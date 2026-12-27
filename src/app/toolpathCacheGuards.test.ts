@@ -156,6 +156,7 @@ const OPERATION_FIELD_CLASSIFICATION: Record<keyof Operation, FieldClass> = {
 const FEATURE_FIELD_CLASSIFICATION: Record<keyof FeatureInstance, FieldClass> = {
   id: 'ignore', // diff key, not compared
   folderId: 'ignore', // machining role lives on the definition; see toolpathDependencies.ts
+  layerId: 'ignore', // a color and a name; hiding a layer writes `visible`
   visible: 'ignore',
   locked: 'ignore',
   name: 'compare', // deliberately compared today — flipping this is a design change

@@ -48,6 +48,8 @@ export type FeatureDistributionSpec =
   | {
       mode: 'path'
       copyCount: number
+      /** Fixed distance between copies along the path; `copyCount` then follows from it. */
+      spacing?: number
       startOffset: number
       endOffset: number
       orientation: FeatureDistributionOrientation
@@ -65,6 +67,7 @@ export type FeatureDistributionValidationCode =
   | 'path-guide-required'
   | 'path-guide-empty'
   | 'invalid-path-offsets'
+  | 'invalid-path-spacing'
 
 export interface FeatureDistributionPlacement {
   /** Affine transform applied before the source feature's existing transform. */
@@ -229,7 +232,7 @@ export function planFeatureDistribution(input: FeatureDistributionPlannerInput):
     return { ok: true, placements: placementsFromTargets(sourcePivot, targets, spec.startScale, spec.endScale) }
   }
 
-  if (!isDistributionCount(spec.copyCount)) {
+  if (spec.spacing === undefined && !isDistributionCount(spec.copyCount)) {
     return { ok: false, code: 'invalid-copy-count' }
   }
   if (!input.guideProfile) {
@@ -244,14 +247,15 @@ export function planFeatureDistribution(input: FeatureDistributionPlannerInput):
   if (!pathRange) {
     return { ok: false, code: 'invalid-path-offsets', guideLength: path.length }
   }
-  const step = path.closed
-    ? pathRange.span / spec.copyCount
-    : pathRange.span / (spec.copyCount - 1)
+  const copyCount = spec.spacing === undefined ? spec.copyCount : countForSpacing(pathRange.span, spec.spacing, path.closed)
+  if (!isDistributionCount(copyCount)) return { ok: false, code: 'invalid-path-spacing', guideLength: path.length }
+  const step = spec.spacing
+    ?? (path.closed ? pathRange.span / copyCount : pathRange.span / (copyCount - 1))
   const sourcePathPoint = path.at(pathRange.start)
   const sourceRotationRadians = spec.orientation === 'follow'
     ? Math.atan2(sourcePathPoint.tangent.y, sourcePathPoint.tangent.x) - sourceOrientation
     : 0
-  const targets = Array.from({ length: spec.copyCount - 1 }, (_, copyIndex) => {
+  const targets = Array.from({ length: copyCount - 1 }, (_, copyIndex) => {
     const pathPoint = path.at(pathRange.start + step * (copyIndex + 1))
     return {
       position: pathPoint.point,
@@ -271,6 +275,12 @@ export function planFeatureDistribution(input: FeatureDistributionPlannerInput):
     placements: placementsFromTargets(sourcePivot, targets, spec.startScale, spec.endScale),
     guideLength: path.length,
   }
+}
+
+/** How many instances fit at a fixed distance. On a closed path the last must also keep clear of the first. */
+export function countForSpacing(span: number, spacing: number, closed: boolean): number {
+  if (!Number.isFinite(spacing) || spacing <= 0) return 0
+  return Math.floor(span / spacing + 1e-6) + (closed ? 0 : 1)
 }
 
 export function profilePathLength(profile: SketchProfile): number {

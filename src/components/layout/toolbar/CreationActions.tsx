@@ -94,6 +94,7 @@ function CreationActions({
   onGear,
   onRoundRect,
   onChamferRect,
+  onStar,
 }: {
   pendingShape: string | null
   creationTarget: CreationTarget
@@ -111,6 +112,7 @@ function CreationActions({
   onGear: () => void
   onRoundRect: () => void
   onChamferRect: () => void
+  onStar: () => void
 }) {
   const { t } = useI18n()
   const project = useProjectStore((state) => state.project)
@@ -185,6 +187,8 @@ function CreationActions({
       onRoundRect()
     } else if (shape === 'chamferrect') {
       onChamferRect()
+    } else if (shape === 'star') {
+      onStar()
     } else {
       onText()
     }

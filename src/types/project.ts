@@ -560,6 +560,8 @@ export interface SketchFeature {
   canned?: CannedShapeData | null
   stl?: STLFeatureData | null
   folderId: string | null
+  /** See {@link DrawingLayer}. A new feature without one joins the active layer. */
+  layerId?: string
   sketch: Sketch
   operation: FeatureOperation
   regionMaskMode?: RegionMaskMode
@@ -652,8 +654,32 @@ export interface FeatureInstance {
    */
   authoringFace: SetupFace
   folderId: string | null
+  /** Id of the drawing layer this feature is on; absent when it is on none. */
+  layerId?: string
   visible: boolean
   locked: boolean
+}
+
+/**
+ * A drawing layer, as in Aspire: a named color that outlines are sorted into,
+ * independent of folders. Hiding or locking a layer writes `visible` or
+ * `locked` on its features, so everything that reads a feature already obeys it.
+ */
+export interface DrawingLayer {
+  id: string
+  name: string
+  /** `#rrggbb` */
+  color: string
+  visible: boolean
+  locked: boolean
+}
+
+/** A straight line across the whole drawing that the pointer snaps to. It is never cut or exported. */
+export interface Guideline {
+  id: string
+  /** `x` is an upright line at that X, `y` a level one at that Y, in stock coordinates. */
+  axis: 'x' | 'y'
+  position: number
 }
 
 export interface FeatureFolder {
@@ -1452,6 +1478,11 @@ export interface Project {
   features: FeatureInstance[]
   featureFolders: FeatureFolder[]
   featureTree: FeatureTreeEntry[]
+  /** Absent until the first layer is made. */
+  layers?: DrawingLayer[]
+  /** The layer new features join; null or absent for none. */
+  activeLayerId?: string | null
+  guidelines?: Guideline[]
   global_constraints: GlobalConstraint[]
   tools: Tool[]
   operations: Operation[]

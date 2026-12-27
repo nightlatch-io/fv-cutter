@@ -403,6 +403,40 @@ function addProfileSnapCandidates(
   }
 }
 
+/**
+ * Guidelines hold whatever kinds of snap are on: they are drawn to be snapped
+ * to. Along a guideline the point still steps on the grid when that is on.
+ */
+function addGuidelineSnapCandidates(
+  candidates: SnapCandidate[],
+  project: Project,
+  rawPoint: Point,
+  vt: ViewTransform,
+  snapRadiusPx: number,
+  onGrid: boolean,
+) {
+  const reach = snapRadiusPx / Math.max(vt.scale, 1e-9)
+  const near = (axis: 'x' | 'y') => (project.guidelines ?? [])
+    .filter((guide) => guide.axis === axis && Math.abs(guide.position - rawPoint[axis]) <= reach)
+    .sort((a, b) => Math.abs(a.position - rawPoint[axis]) - Math.abs(b.position - rawPoint[axis]))[0]?.position
+  const x = near('x')
+  const y = near('y')
+  if (x !== undefined && y !== undefined) {
+    pushSnapCandidate(candidates, rawPoint, vt, snapRadiusPx, 'intersection', { x, y })
+  }
+  const pushAlong = (axis: 'x' | 'y', place: (value: number) => number) => {
+    const point = axis === 'x' ? { x: x!, y: place(rawPoint.y) } : { x: place(rawPoint.x), y: y! }
+    const before = candidates.length
+    pushSnapCandidate(candidates, rawPoint, vt, snapRadiusPx, 'line', point)
+    return candidates.length > before
+  }
+  for (const axis of ['x', 'y'] as const) {
+    if ((axis === 'x' ? x : y) === undefined) continue
+    // A coarse grid can put its next step out of reach; the guideline still holds then.
+    if (!onGrid || !pushAlong(axis, (value) => snapValue(value, project.grid.snapIncrement))) pushAlong(axis, (value) => value)
+  }
+}
+
 export function resolveSketchSnap(input: {
   rawPoint: Point
   vt: ViewTransform
@@ -487,6 +521,8 @@ export function resolveSketchSnap(input: {
   if (activeModes.has('intersection')) {
     addIntersectionSnapCandidates(candidates, snapProfiles, rawPoint, vt, snapRadiusPx)
   }
+
+  addGuidelineSnapCandidates(candidates, project, rawPoint, vt, snapRadiusPx, activeModes.has('grid'))
 
   if (candidates.length === 0) {
     return { rawPoint, point: rawPoint, mode: null }

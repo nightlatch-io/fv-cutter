@@ -1,0 +1,93 @@
+/**
+ * Copyright 2026 Franja (Frank) Povazanj
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+export const drawingEn = {
+  'sketch.shape.star': 'star',
+  'canvas.shape.star': 'Star',
+  'canned.star.name': 'star',
+  'canned.star.summary': 'Star · {points} points · size {size} · inner {inner}% · rotation {rotation}°',
+  'canvas.param.starPoints': 'Points (3-50)',
+  'canvas.param.starInner': 'Inner radius (%)',
+  'canvas.param.ref.star': 'Star shape reference',
+  'canvas.featureDistribution.placeBy': 'Place by',
+  'canvas.featureDistribution.byCount': 'Number of copies',
+  'canvas.featureDistribution.bySpacing': 'Spacing',
+  'canvas.featureDistribution.spacing': 'Spacing',
+  'canvas.featureDistribution.error.invalidSpacing': 'Set a spacing that fits at least two copies on the path.',
+  'drawing.menu': 'Drawing tools',
+  'drawing.menuClose': 'Close drawing tools',
+  'drawing.close': 'Close',
+  'drawing.apply': 'Apply',
+  'drawing.nothing': 'Select shapes that are not locked first.',
+  'drawing.layers.title': 'Layers',
+  'drawing.layers.add': 'Add layer',
+  'drawing.layers.defaultName': 'Layer',
+  'drawing.layers.none': 'No layer',
+  'drawing.layers.drawOn': 'Draw on {name}',
+  'drawing.layers.show': 'Show {name}',
+  'drawing.layers.hide': 'Hide {name}',
+  'drawing.layers.lock': 'Lock {name}',
+  'drawing.layers.unlock': 'Unlock {name}',
+  'drawing.layers.remove': 'Remove {name}, keeping its shapes',
+  'drawing.layers.name': 'Layer name',
+  'drawing.layers.color': 'Color of {name}',
+  'drawing.layers.moveTo': 'Move selection to',
+  'drawing.layers.select.one': 'Select {count} shape',
+  'drawing.layers.select.other': 'Select {count} shapes',
+  'drawing.layers.hint': 'New shapes join the marked layer. Exported SVG files keep the layers.',
+  'drawing.guides.title': 'Guidelines',
+  'drawing.guides.addVertical': 'Add vertical',
+  'drawing.guides.addHorizontal': 'Add horizontal',
+  'drawing.guides.vertical': 'Vertical guideline, X',
+  'drawing.guides.horizontal': 'Horizontal guideline, Y',
+  'drawing.guides.remove': 'Remove guideline',
+  'drawing.guides.hint': 'Positions are measured from the origin. Drag a guideline to move it; drawing snaps to guidelines when snapping is on.',
+  'drawing.distort.title': 'Distort',
+  'drawing.distort.mode': 'Method',
+  'drawing.distort.modeShape': 'Shape',
+  'drawing.distort.modeLines': 'Follow lines',
+  'drawing.distort.preset': 'Style',
+  'drawing.distort.preset.arch': 'Arch',
+  'drawing.distort.preset.bulge': 'Bulge',
+  'drawing.distort.preset.wave': 'Wave',
+  'drawing.distort.preset.taper': 'Taper',
+  'drawing.distort.preset.grow': 'Grow',
+  'drawing.distort.preset.slant': 'Slant',
+  'drawing.distort.amount': 'Amount (%)',
+  'drawing.distort.hint': 'Drag the dots on the drawing to fine-tune. Text and generated shapes become plain outlines.',
+  'drawing.distort.linesHint': 'The shapes follow the open lines in the selection: one line to sit on, or two lines to fit between.',
+  'drawing.distort.linesNeeded': 'Select the shapes together with one or two open lines.',
+  'drawing.distort.corner': 'Corner {number}',
+  'drawing.distort.handle': 'Bend handle {number}',
+  'drawing.smooth.title': 'Smooth outlines',
+  'drawing.smooth.tolerance': 'Most it may move',
+  'drawing.smooth.cornerAngle': 'Keep corners sharper than (°)',
+  'drawing.smooth.result': '{before} pieces become {after}',
+  'drawing.smooth.hint': 'Text and generated shapes become plain outlines.',
+  'drawing.check.title': 'Check outlines',
+  'drawing.check.gap': 'Close gaps up to',
+  'drawing.check.clean': 'No problems found.',
+  'drawing.check.scopeSelection': 'Checking the selected shapes.',
+  'drawing.check.scopeAll': 'Checking all visible shapes.',
+  'drawing.check.issue.gap': 'Gap of {size}: {name}',
+  'drawing.check.issue.open': 'Open outline: {name}',
+  'drawing.check.issue.crossing': 'Crosses itself: {name}',
+  'drawing.check.issue.double': 'Double: {name}',
+  'drawing.check.issue.speck': 'Tiny piece: {name}',
+  'drawing.check.repair': 'Repair {count}',
+  'drawing.check.more': 'And {count} more.',
+  'drawing.check.manual': 'The rest need to be edited by hand. Click one to select it.',
+} as const satisfies Record<string, string>

@@ -16,6 +16,8 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { DRAWING_MENU, useCanReshapeSelection } from '../drawing/drawingMenu'
+import { useDrawingToolStore } from '../drawing/drawingToolStore'
 import { Icon } from '../Icon'
 import { usePortalPosition } from '../../hooks/usePortalPosition'
 import { useOutsideDismiss } from '../../hooks/useOutsideDismiss'
@@ -151,6 +153,9 @@ export function ToolRail({ onZoomToModel: _onZoomToModel, onImportComplete: _onI
   const [showCreationPopover, setShowCreationPopover] = useState(false)
   const [showAlignPopover, setShowAlignPopover] = useState(false)
   const [showDistributePopover, setShowDistributePopover] = useState(false)
+  const [showDrawingPopover, setShowDrawingPopover] = useState(false)
+  const canReshapeSelection = useCanReshapeSelection()
+  const toggleDrawingTool = useDrawingToolStore((state) => state.toggleTool)
   const [lastCreationShape, setLastCreationShape] = useState<CreationShape>('rect')
   const { t } = useI18n()
   const project = useProjectStore((state) => state.project)
@@ -377,6 +382,23 @@ export function ToolRail({ onZoomToModel: _onZoomToModel, onImportComplete: _onI
             </RailFlyout>
           </div>
         )}
+
+        <div className="tool-rail__section">
+          <RailFlyout
+            icon="drawing-tools"
+            label={t('drawing.menu')}
+            tooltip={t('drawing.menu')}
+            open={showDrawingPopover}
+            onToggle={() => { setShowDrawingPopover((v) => !v); setShowAlignPopover(false); setShowDistributePopover(false) }}
+            onClose={() => setShowDrawingPopover(false)}
+          >
+            {DRAWING_MENU.map((entry) => (
+              <button key={entry.tool} type="button" aria-label={t(entry.labelKey)} disabled={entry.needsShapes && !canReshapeSelection} onClick={() => { toggleDrawingTool(entry.tool); setShowDrawingPopover(false) }}>
+                <Icon id={entry.icon} />
+              </button>
+            ))}
+          </RailFlyout>
+        </div>
       </nav>
 
       {showTextDialog && typeof document !== 'undefined'

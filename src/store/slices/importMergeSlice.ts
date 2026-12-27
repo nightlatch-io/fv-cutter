@@ -25,6 +25,7 @@ import type {
 } from '../../types/project'
 import { activeFace, aroundSketchAuthoringRefused } from '../helpers/activeFace'
 import { createDefinitionForFeatureWithId, createFeatureInstance } from '../helpers/featureDefinitions'
+import { layerByName, layerForNewFeature } from '../helpers/drawingLayers'
 import { genId } from '../helpers/ids'
 import { cloneProject, normalizeFeatureZRange, syncFeatureTreeProject } from '../helpers/normalize'
 import type { ProjectStore } from '../types'
@@ -88,6 +89,14 @@ export function createImportMergeSlice(
       const allocateFeatureName = createNameAllocator(state.project.features.map((feature) => feature.name))
       const allocateFolderName = createNameAllocator(state.project.featureFolders.map((folder) => folder.name))
       const newFolders: FeatureFolder[] = []
+      // Layers named in the file become drawing layers; formats without layers join the active one.
+      let layered = state.project
+      const importLayer = (name: string | null): string | undefined => {
+        if (!name) return layerForNewFeature(state.project)
+        const found = layerByName(layered, name)
+        layered = found.project
+        return found.id
+      }
       const createdFeatures: SketchFeature[] = []
 
       if (input.classified && input.classified.length > 0) {
@@ -130,6 +139,7 @@ export function createImportMergeSlice(
             ),
             id: allocateId('f'),
             authoringFace: activeFace(state.project),
+            layerId: importLayer(shape.layerName),
           }))
         }
       } else {
@@ -161,6 +171,7 @@ export function createImportMergeSlice(
               ),
               id: allocateId('f'),
               authoringFace: activeFace(state.project),
+              layerId: importLayer(shape.layerName),
             }))
           }
         }
@@ -183,6 +194,7 @@ export function createImportMergeSlice(
       set((current) => {
         const nextProject = syncFeatureTreeProject({
           ...current.project,
+          ...(layered.layers ? { layers: layered.layers } : {}),
           featureFolders: [...current.project.featureFolders, ...newFolders],
           featureTree: [
             ...current.project.featureTree,

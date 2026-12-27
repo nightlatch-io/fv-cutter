@@ -52,6 +52,7 @@ import { cloneCannedShapeData, cloneTextFeatureData, isCannedShapeData } from '.
 import { isBarStock, normalizeSquareStock } from '../../types/barStock'
 import type { MachineDefinition } from '../../engine/gcode/types'
 import type { MachineLoadDiagnostic } from '../../machine/diagnostics'
+import { normalizeDrawingAids } from './drawingLayers'
 import { syncIdCounter } from './ids'
 import { normalizeImportedModelStorage, pruneUnusedModelAssets } from './modelAssets'
 import { alignRotatedModelOutlines } from './modelOutlineMigration'
@@ -402,6 +403,7 @@ function normalizeInstance(feature: FeatureInstance, definitions: Record<string,
     z_bottom: feature.z_bottom,
     authoringFace,
     folderId: feature.folderId,
+    ...(typeof feature.layerId === 'string' ? { layerId: feature.layerId } : {}),
     visible: feature.visible,
     locked: feature.locked,
   }
@@ -881,7 +883,7 @@ export function normalizeProject(input: ProjectFormatInput, migrationInfo?: Proj
     tabs: input.tabs ?? [],
     clamps: input.clamps ?? [],
   })
-  const authoritativeProject = outlines.project
+  const authoritativeProject = normalizeDrawingAids(outlines.project)
   if (migrationInfo) migrationInfo.modelOutlinesCorrected = outlines.corrected
   const nests = normalizeNests(input.nests, features)
   if (nests.length > 0) authoritativeProject.nests = nests

@@ -29,6 +29,8 @@ export interface FitOptions {
   cornerAngle: number
   /** Distance along the outline over which a turn is measured. */
   cornerReach: number
+  /** Samples either side of a split that give its direction; fewer suits widely spaced points. */
+  tangentReach?: number
 }
 
 const sub = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
@@ -185,7 +187,7 @@ function fitRun(points: Point[], first: number, last: number, startDir: Point, e
     for (let i = 1; i < params.length - 1; i += 1) params[i] = refine(curve, points[first + i], params[i])
   }
   // Both halves share the direction at the split, so the join stays smooth.
-  const reach = Math.min(TANGENT_REACH, split - first, last - split)
+  const reach = Math.min(options.tangentReach ?? TANGENT_REACH, split - first, last - split)
   const forward = unit(sub(points[split + reach], points[split - reach]))
   const backward = { x: -forward.x, y: -forward.y }
   fitRun(points, first, split, startDir, backward, options, out)
@@ -284,4 +286,38 @@ export function fitClosedOutline(outline: Point[], options: FitOptions): SketchP
     }
   }
   return { start: { ...start }, segments, closed: true }
+}
+
+/**
+ * Curves through given points, with no corner search: the caller has cut the
+ * line at its corners. A loop starts and ends at the same point and joins
+ * smoothly there; otherwise the end directions can be given.
+ */
+export function fitSmoothRun(points: Point[], options: FitOptions, ends: { loop?: boolean; startDir?: Point; endDir?: Point } = {}): Segment[] {
+  const segments: Segment[] = []
+  const last = points.length - 1
+  if (ends.loop && last >= 4) {
+    const half = last >> 1
+    const reach = Math.min(options.tangentReach ?? TANGENT_REACH, last >> 2)
+    const forward = unit(sub(points[reach], points[last - reach]))
+    const middle = unit(sub(points[half + reach], points[half - reach]))
+    fitRun(points, 0, half, forward, { x: -middle.x, y: -middle.y }, options, segments)
+    fitRun(points, half, last, middle, { x: -forward.x, y: -forward.y }, options, segments)
+    return segments
+  }
+  fitRun(points, 0, last, ends.startDir ?? endDirection(points, 0, 1), ends.endDir ?? endDirection(points, last, -1), options, segments)
+  return segments
+}
+
+/** The direction a curve through the first three points leaves in. */
+function endDirection(points: Point[], at: number, step: 1 | -1): Point {
+  const [a, b, c] = [points[at], points[at + step], points[at + step * 2]]
+  if (!c) return unit(sub(b, a))
+  const near = distance(a, b)
+  const far = near + distance(b, c)
+  // Derivative at a of the parabola through the three points.
+  return unit({
+    x: (b.x - a.x) * far * far - (c.x - a.x) * near * near,
+    y: (b.y - a.y) * far * far - (c.y - a.y) * near * near,
+  })
 }

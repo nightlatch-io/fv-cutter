@@ -16,6 +16,8 @@
 
 import { columnAt } from '../../engine/shapedStock'
 
+import { layerForNewFeature } from '../helpers/drawingLayers'
+import { STAR_DEFAULT_INNER, STAR_DEFAULT_POINTS } from '../../cannedShapes/generators/star'
 import type { StateCreator } from 'zustand'
 import { convertLength } from '../../utils/units'
 import type { Clamp, Segment, SketchFeature, Tab } from '../../types/project'
@@ -66,6 +68,7 @@ export type PendingAddSlice = Pick<
   | 'startAddTextPlacement'
   | 'startAddSlotPlacement'
   | 'startAddNgonPlacement'
+  | 'startAddStarPlacement'
   | 'startAddGearPlacement'
   | 'startAddRoundRectPlacement'
   | 'startAddChamferRectPlacement'
@@ -87,6 +90,7 @@ export type PendingAddSlice = Pick<
   | 'completePendingComposite'
   | 'completePendingOpenComposite'
   | 'setPendingNgonSides'
+  | 'setPendingStarInner'
   | 'setPendingGearParams'
   | 'setPendingGearRadiusAt'
   | 'completePendingGear'
@@ -151,7 +155,7 @@ function rearmPendingAdd(current: PendingAddTool): PendingAddTool {
     case 'slot':
       return { shape: 'slot', points: [], session }
     case 'ngon':
-      return { shape: 'ngon', anchor: null, sides: current.sides, session }
+      return { ...current, anchor: null, session }
     case 'gear':
       return { shape: 'gear', anchor: null, outsideRadius: null, params: current.params, session }
     case 'composite':
@@ -302,6 +306,16 @@ export function createPendingAddSlice(
     startAddNgonPlacement: () =>
       set((s) => refusesSquareAroundSketch(s) ? {} : ({
         pendingAdd: { shape: 'ngon', anchor: null, sides: 6, session: nextPlacementSession() },
+        pendingMove: null,
+        pendingTransform: null,
+        pendingOffset: null,
+        sketchEditSession: null,
+        selection: resetFeaturePlacementSelection(s.selection),
+      })),
+
+    startAddStarPlacement: () =>
+      set((s) => refusesSquareAroundSketch(s) ? {} : ({
+        pendingAdd: { shape: 'ngon', anchor: null, sides: STAR_DEFAULT_POINTS, star: STAR_DEFAULT_INNER, session: nextPlacementSession() },
         pendingMove: null,
         pendingTransform: null,
         pendingOffset: null,
@@ -580,7 +594,7 @@ export function createPendingAddSlice(
       // On Bottom the run is drawn on the turned-over stock: it belongs to
       // that face and is mirrored once so it reads correctly from below (#945).
       const createdFeature = createFeatureInstance(
-        { ...baseFeature, authoringFace: activeFace(state.project) },
+        { ...baseFeature, authoringFace: activeFace(state.project), layerId: layerForNewFeature(state.project) },
         minted.definitionId,
         faceArtworkTransform(state.project, point) ?? undefined,
       )
@@ -990,6 +1004,14 @@ export function createPendingAddSlice(
             : s.pendingAdd,
       })),
 
+    setPendingStarInner: (percent) =>
+      set((s) => ({
+        pendingAdd:
+          s.pendingAdd?.shape === 'ngon' && s.pendingAdd.star !== undefined
+            ? { ...s.pendingAdd, star: Math.max(1, Math.min(100, percent)) }
+            : s.pendingAdd,
+      })),
+
     setPendingGearParams: (patch) =>
       set((s) => {
         if (s.pendingAdd?.shape !== 'gear') return {}
@@ -1083,11 +1105,17 @@ export function createPendingAddSlice(
     placePendingNgonAt: (point) => {
       const state = get()
       if (!state.pendingAdd || state.pendingAdd.shape !== 'ngon' || !state.pendingAdd.anchor) return
-      const { anchor, sides } = state.pendingAdd
+      const { anchor, sides, star } = state.pendingAdd
       const circumradius = Math.hypot(point.x - anchor.x, point.y - anchor.y)
       if (circumradius < 1e-10) return
       const firstVertexAngle = Math.atan2(point.y - anchor.y, point.x - anchor.x)
       const depth = Math.min(state.project.stock.thickness, 10)
+      if (star !== undefined) {
+        state.addStarFeature(`Star ${state.project.features.length + 1}`, anchor.x, anchor.y,
+          { points: sides, size: circumradius, inner: star, rotation: (firstVertexAngle * 180) / Math.PI }, depth)
+        set({ pendingAdd: rearmPendingAdd(state.pendingAdd) })
+        return
+      }
       const NGON_NAMES: Record<number, string> = {
         3: 'Triangle', 4: 'Square', 5: 'Pentagon', 6: 'Hexagon',
         7: 'Heptagon', 8: 'Octagon', 9: 'Nonagon', 10: 'Decagon',

@@ -24,6 +24,7 @@
 export const ELLIPSE_CANNED_KIND = 'ellipse'
 export const SLOT_CANNED_KIND = 'slot'
 export const NGON_CANNED_KIND = 'ngon'
+export const STAR_CANNED_KIND = 'star'
 export const ROUND_RECT_CANNED_KIND = 'roundrect'
 export const CHAMFER_RECT_CANNED_KIND = 'chamferrect'
 export const THREAD_CANNED_KIND = 'thread'

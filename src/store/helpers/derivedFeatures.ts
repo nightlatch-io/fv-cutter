@@ -460,6 +460,7 @@ export function createDerivedFeature(
     name,
     kind: inferFeatureKind(profile),
     folderId: baseFeature.folderId,
+    ...(baseFeature.layerId ? { layerId: baseFeature.layerId } : {}),
     sketch: {
       profile,
       origin: { x: 0, y: 0 },

@@ -15,6 +15,7 @@
  */
 
 import { useProjectStore } from '../../../store/projectStore'
+import { DrawingActions } from './DrawingActions'
 import { AlignmentActions, DistributionActions } from './AlignmentActions'
 import { BackdropEditActions } from './BackdropEditActions'
 import { CreationActions } from './CreationActions'
@@ -108,6 +109,7 @@ export function Toolbar({
           onGear={toolbar.creationCommands.shapeCommands[9].onActivate}
           onRoundRect={toolbar.creationCommands.shapeCommands[10].onActivate}
           onChamferRect={toolbar.creationCommands.shapeCommands[11].onActivate}
+          onStar={toolbar.creationCommands.shapeCommands[12].onActivate}
         />
         <ShapeToolActions
           pendingShapeAction={toolbar.sketchCommands.boolean.join.active ? 'join' : toolbar.sketchCommands.boolean.cut.active ? 'cut' : null}
@@ -150,6 +152,7 @@ export function Toolbar({
           canNest={toolbar.sketchCommands.predicates.canNest}
           onNest={toolbar.sketchCommands.arrange.startNest}
         />
+        <DrawingActions />
         <BackdropEditActions
           enabled={toolbar.hasSelectedBackdrop}
           pendingMoveMode={toolbar.pendingMove?.entityType === 'backdrop' && toolbar.pendingMove.mode === 'move' ? 'move' : null}

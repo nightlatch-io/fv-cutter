@@ -22,7 +22,7 @@ import { resolvedProjectFeatures } from '../../store/helpers/resolveFeatures'
 import { getFeatureGeometryProfiles } from '../../text'
 
 export interface DesignLine {
-  /** The folder the feature is in, or its own name outside folders. */
+  /** The drawing layer the feature is on, else its folder, else its own name. */
   layer: string
   /** In project units, y down. */
   profile: SketchProfile
@@ -31,10 +31,12 @@ export interface DesignLine {
 export function designLines(project: Project): DesignLine[] {
   const scene = flatFaceProject(project)
   const folders = new Map(scene.featureFolders.map((folder) => [folder.id, folder.name]))
+  const layers = new Map((scene.layers ?? []).map((layer) => [layer.id, layer.name]))
   return resolvedProjectFeatures(scene)
     .filter((feature) => feature.visible && feature.operation !== 'construction')
     .flatMap((feature) => {
-      const layer = (feature.folderId === null ? undefined : folders.get(feature.folderId)) ?? feature.name
+      const layer = (feature.layerId === undefined ? undefined : layers.get(feature.layerId))
+        ?? (feature.folderId === null ? undefined : folders.get(feature.folderId)) ?? feature.name
       const silhouettes = feature.kind === 'stl' ? feature.stl?.silhouettePaths ?? [] : []
       const profiles: SketchProfile[] = silhouettes.length > 0
         ? silhouettes.filter((path) => path.length > 1).map((path) => ({

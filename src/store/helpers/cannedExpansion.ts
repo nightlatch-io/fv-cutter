@@ -87,6 +87,7 @@ export function expandCannedFeature(
         constraints: [],
       },
       operation: shape.operation,
+      layerId: cannedFeature.layerId,
       z_top: cannedFeature.z_top,
       z_bottom: cannedFeature.z_bottom,
       authoringFace: cannedFeature.authoringFace,

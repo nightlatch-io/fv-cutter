@@ -51,6 +51,7 @@ export interface CanvasCreationPanelProps {
   pendingDraftExceedsStock: boolean
   setPendingGearParams: (patch: Partial<GearCreationParams>) => void
   setPendingNgonSides: (sides: number) => void
+  setPendingStarInner: (percent: number) => void
   setPendingRectCorner: (corner: number) => void
   /** The canvas container, for the panels that position themselves against it. */
   containerRef: RefObject<HTMLElement | null>
@@ -68,6 +69,7 @@ export function CanvasCreationPanel({
   pendingDraftExceedsStock,
   setPendingGearParams,
   setPendingNgonSides,
+  setPendingStarInner,
   setPendingRectCorner,
   containerRef,
   canvasRef,
@@ -122,7 +124,7 @@ export function CanvasCreationPanel({
             : creation.creationPanelShape === 'polygon' ? t('canvas.shape.polygon')
             : creation.creationPanelShape === 'spline' ? t('canvas.shape.spline')
             : creation.creationPanelShape === 'slot' ? t('canvas.shape.slot')
-            : creation.creationPanelShape === 'ngon' ? t('canvas.shape.regularPolygon')
+            : creation.creationPanelShape === 'ngon' ? t(pendingAdd.shape === 'ngon' && pendingAdd.star !== undefined ? 'canvas.shape.star' : 'canvas.shape.regularPolygon')
             : creation.creationPanelShape === 'gear' ? t('canvas.shape.gear')
             : creation.creationPanelShape === 'roundrect' ? t('canvas.shape.roundedRectangle')
             : creation.creationPanelShape === 'chamferrect' ? t('canvas.shape.chamferedRectangle')
@@ -515,7 +517,7 @@ export function CanvasCreationPanel({
           )}
           {pendingAdd.shape === 'gear' && !creation.creationDimEditActive && (<GearParameterPanel pendingAdd={pendingAdd} units={project.meta.units} setPendingGearParams={setPendingGearParams} />)}
           {pendingAdd.shape === 'ngon' && !creation.creationDimEditActive && (
-            <NgonParameterPanel pendingAdd={pendingAdd} setPendingNgonSides={setPendingNgonSides} />
+            <NgonParameterPanel pendingAdd={pendingAdd} setPendingNgonSides={setPendingNgonSides} setPendingStarInner={setPendingStarInner} />
           )}
           {(pendingAdd.shape === 'roundrect' || pendingAdd.shape === 'chamferrect') && !creation.creationDimEditActive && (
             <RectCornerParameterPanel pendingAdd={pendingAdd} setPendingRectCorner={setPendingRectCorner} />

@@ -27,6 +27,7 @@ import { warningsDe } from './warnings'
 import { languageManagerDe } from './languageManager'
 import { themeManagerDe } from './themeManager'
 import { bookletDe } from './booklet'
+import { drawingDe } from './drawing'
 import { printDe } from './print'
 import { verifyDe } from './verify'
 
@@ -49,6 +50,7 @@ export const de: Record<MessageKey, string> = {
   ...languageManagerDe,
   ...themeManagerDe,
   ...bookletDe,
+  ...drawingDe,
   ...printDe,
   ...verifyDe,
 }

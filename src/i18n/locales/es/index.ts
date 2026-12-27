@@ -27,6 +27,7 @@ import { warningsEs } from './warnings'
 import { languageManagerEs } from './languageManager'
 import { themeManagerEs } from './themeManager'
 import { bookletEs } from './booklet'
+import { drawingEs } from './drawing'
 import { printEs } from './print'
 import { verifyEs } from './verify'
 
@@ -44,6 +45,7 @@ export const es: Record<MessageKey, string> = {
   ...languageManagerEs,
   ...themeManagerEs,
   ...bookletEs,
+  ...drawingEs,
   ...printEs,
   ...verifyEs,
 }
