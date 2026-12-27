@@ -328,6 +328,9 @@ const FOLDS_NON_TARGET_SUBTRACTS: Record<OperationKind, boolean> = {
   edge_route_outside: false,
   follow_line: false,
   drilling: false,
+  chamfer: false,
+  fluting: false,
+  inlay: false,
 }
 
 /**

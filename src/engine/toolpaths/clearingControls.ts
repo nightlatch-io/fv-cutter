@@ -185,6 +185,18 @@ export const CLEARING_CONTROL_SUPPORT: Readonly<Record<OperationKind, ClearingKi
     clears: false,
     reason: 'Plunges holes; it clears no area.',
   },
+  chamfer: {
+    clears: false,
+    reason: 'Cuts a slope along an outline; it clears no area.',
+  },
+  fluting: {
+    clears: false,
+    reason: 'Follows lines with a ramped depth; it clears no area.',
+  },
+  inlay: {
+    clears: false,
+    reason: 'Its shape comes from the inlay settings, which must match between pocket and plug; the clearing controls are not offered.',
+  },
 }
 
 /**

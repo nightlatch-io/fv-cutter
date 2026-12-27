@@ -17,7 +17,7 @@
 import type { OperationKind } from './project'
 
 /** Includes linked workflows listed in the Add menu as one entry. */
-export type OperationDescriptionKind = OperationKind | 'flat_bottom_v_carve'
+export type OperationDescriptionKind = OperationKind | 'flat_bottom_v_carve' | 'straight_inlay'
 
 interface OperationDescription {
   title: string
@@ -52,12 +52,65 @@ export const OPERATION_DESCRIPTION_SEGMENT: Record<OperationDescriptionKind, str
   finish_surface_cleanup: 'finishSurfaceCleanup',
   follow_line: 'followLine',
   drilling: 'drilling',
+  chamfer: 'chamfer',
+  fluting: 'fluting',
+  inlay: 'inlay',
+  straight_inlay: 'straightInlay',
 }
 
 export const operationDescriptions: Record<OperationDescriptionKind, OperationDescription> = {
   rotary_rough: { title: 'Rotary rough', shortSummary: 'Rough an imported model in radial layers', fullDescription: 'Turn a round bar and rough the imported model in radial layers, keeping stock at both ends for support.', keyPoints: [], exampleImageName: '' },
   rotary_finish: { title: 'Rotary finish', shortSummary: 'Finish an imported model all around the bar', fullDescription: 'Run passes along the bar and step around it, following the imported model with a ball nose or flat end mill.', keyPoints: [], exampleImageName: '' },
   plasma_profile: { title: 'Plasma through-cut', shortSummary: 'Cut a closed contour through the sheet', fullDescription: 'Experimental plasma profile with scrap-side kerf and leads.', keyPoints: [], exampleImageName: '' },
+  chamfer: {
+    title: 'Chamfer',
+    shortSummary: 'Cut a slope along closed outlines',
+    fullDescription:
+      'Chamfer cuts a sloped edge along closed outlines, such as the border of a sign or the rim of a pocket. A V-bit cuts the slope with its side, so the slope has the angle of the V-bit. A ball nose follows the slope in several passes, so you can choose any angle.',
+    keyPoints: [
+      'Works with closed outlines',
+      'Use a V-bit, or a ball nose for a free angle',
+      'The drawn line can be the top or the bottom edge of the slope',
+    ],
+    exampleImageName: '',
+  },
+  fluting: {
+    title: 'Fluting',
+    shortSummary: 'Cut grooves that ramp in and out along lines',
+    fullDescription:
+      'Fluting follows each line and lets the cutter sink in and rise out gradually, so the groove fades at its ends. The ramp can be at the start, at both ends, or along the whole line.',
+    keyPoints: [
+      'Works with open and closed lines',
+      'A ball nose gives round grooves and a V-bit gives sharp ones',
+      'Set the depth, the ramp length and the ramp shape',
+    ],
+    exampleImageName: '',
+  },
+  inlay: {
+    title: 'V-carve inlay',
+    shortSummary: 'Cut a pocket and a matching plug with sloped walls',
+    fullDescription:
+      'This makes a pocket and the plug that fits into it, both with walls sloped by the same V-bit, so sharp corners stay sharp. A mirrored copy of the artwork is placed beside the original for the plug. Glue the plug upside down into the pocket, then saw or plane off its base.',
+    keyPoints: [
+      'Works with closed lines and subtract shapes',
+      'Adds four cuts: an end mill and a V-bit for each part',
+      'The plug copy goes on free stock beside the artwork; move it where you like',
+      'A size changed on one cut applies to all four',
+    ],
+    exampleImageName: '',
+  },
+  straight_inlay: {
+    title: 'Straight inlay',
+    shortSummary: 'Cut a pocket and a matching plug with an end mill',
+    fullDescription:
+      'This makes a pocket and a plug with straight walls, both with the same end mill. Inside corners of the pocket come out round, and the plug is rounded to match. A copy of the artwork is placed beside the original for the plug.',
+    keyPoints: [
+      'Works with closed lines and subtract shapes',
+      'Adds two cuts that share one end mill',
+      'Set the play between plug and pocket',
+    ],
+    exampleImageName: '',
+  },
   pocket: {
     title: 'Pocket',
     shortSummary: 'Clear material from inside a closed profile to a fixed depth',

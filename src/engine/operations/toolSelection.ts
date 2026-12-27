@@ -66,6 +66,8 @@ function hasAutoToolCeiling(kind: OperationKind): boolean {
     case 'edge_route_inside':
     case 'edge_route_outside':
     case 'follow_line':
+    case 'fluting':
+    case 'inlay':
     case 'rough_surface':
     case 'rotary_rough':
     case 'rotary_finish':
@@ -79,6 +81,7 @@ function hasAutoToolCeiling(kind: OperationKind): boolean {
     case 'v_carve':
     case 'v_carve_medial':
     case 'surface_clean':
+    case 'chamfer':
       return false
   }
 }
@@ -93,6 +96,7 @@ export function preferredToolTypes(kind: OperationKind): ToolType[] {
       return ['plasma']
     case 'v_carve':
     case 'v_carve_medial':
+    case 'chamfer':
       return ['v_bit']
     case 'drilling':
       // The engine only warns (not errors) when a non-drill bit is used, and the
@@ -104,6 +108,10 @@ export function preferredToolTypes(kind: OperationKind): ToolType[] {
       return ['ball_endmill', 'flat_endmill']
     case 'finish_surface':
       return ['ball_endmill', 'tapered_ball_endmill', 'flat_endmill']
+    case 'fluting':
+      return ['ball_endmill', 'v_bit', 'flat_endmill']
+    case 'inlay':
+      return ['v_bit', 'flat_endmill']
     case 'rough_surface':
       return ['flat_endmill', 'ball_endmill']
     case 'pocket':

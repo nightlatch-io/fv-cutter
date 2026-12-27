@@ -43,6 +43,9 @@ function operationLabel(kind: OperationKind): string {
     case 'finish_surface': return camT('cam.opLabel.finishSurface')
     case 'finish_surface_cleanup': return camT('cam.opLabel.finishSurfaceCleanup')
     case 'follow_line': return camT('cam.opLabel.followLine')
+    case 'chamfer': return camT('cam.opLabel.chamfer')
+    case 'fluting': return camT('cam.opLabel.fluting')
+    case 'inlay': return camT('cam.opLabel.inlay')
     case 'drilling': return camT('cam.opLabel.drilling')
   }
 }

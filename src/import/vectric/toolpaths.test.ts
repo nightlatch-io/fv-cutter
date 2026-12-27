@@ -138,6 +138,17 @@ test('one shape used by two toolpaths is copied when they need different cuts', 
   assert.ok(Math.abs(lowestZ(project, 1) + 0.01) < 1e-6, 'the through cut keeps its 0.01 in into the spoilboard')
 })
 
+test('a fluting toolpath ramps, and its unread ramp settings are reported', () => {
+  const { plan, project } = convert([square('a', 2, 2, 4)], [
+    toolpath('Flutes', 'Profile On', { _ppdCutDepth: 0.18, _ppdStartDepth: 0, _ppdDoFluting: true, _mctddNumPasses: 3 }, ['a'], V_BIT),
+  ])
+  assert.deepEqual(codes(plan), ['toolpaths-converted', 'toolpath-settings-omitted'])
+  const [flutes] = project.operations
+  assert.equal(flutes.kind, 'fluting')
+  assert.equal(flutes.carveDepth, 0.18)
+  assert.ok(Math.abs(lowestZ(project, 0) - 0.82) < 1e-6)
+})
+
 test('nested pocket shapes keep their islands', () => {
   // Island first and a cut-out last: neither order may change what is left standing.
   const { plan, project } = convert([square('island', 4, 4, 2), square('outer', 1, 1, 8), square('board', 0.5, 0.5, 9)], [

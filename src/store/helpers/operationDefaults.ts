@@ -20,8 +20,9 @@ import { featureHasClosedGeometry, featureHasShapeWithOperation } from '../../te
 import { convertLength } from '../../utils/units'
 import { spacingToScallopHeight } from '../../engine/toolpaths/scallopHeight'
 import { roundScallopHeight } from '../../utils/scallopHeightFormat'
-import { defaultRetractOffset, defaultTool, isRotaryOperationKind } from '../../types/project'
+import { defaultRetractOffset, defaultTool, isRotaryOperationKind, isSignCutKind } from '../../types/project'
 import { isConstruction, isMachinable, isRegion, sectionForOperation } from './featureRoles'
+import { isSignCutCompatibleFeature } from './signCutTargets'
 import { isVCarveCompatibleFeature } from './vcarveTargets'
 import { resolveProject } from './resolveFeatures'
 import type { ResolvedProject } from './resolveFeatures'
@@ -120,6 +121,12 @@ export function operationKindLabel(kind: OperationKind): string {
       return 'Engrave'
     case 'drilling':
       return 'Drill'
+    case 'chamfer':
+      return 'Chamfer'
+    case 'fluting':
+      return 'Fluting'
+    case 'inlay':
+      return 'Inlay'
   }
 }
 
@@ -270,6 +277,14 @@ export function isOperationTargetValidResolved(project: ResolvedProject, kind: O
       && regionFeatures.every((feature) => feature.sketch.profile.closed)
   }
 
+  if (isSignCutKind(kind)) {
+    if (target.source !== 'features' || target.featureIds.length === 0) return false
+    return target.featureIds.every((featureId) => {
+      const feature = project.features.find((entry) => entry.id === featureId)
+      return feature !== undefined && isSignCutCompatibleFeature(kind, feature)
+    })
+  }
+
   if (kind === 'v_carve' || kind === 'v_carve_medial') {
     if (target.source !== 'features' || target.featureIds.length === 0) {
       return false
@@ -372,7 +387,7 @@ export function withCannedPatternTargetDepth(project: Project, operation: Operat
 
 export function defaultOperationName(kind: OperationKind, pass: OperationPass, operations: Operation[]): string {
   const baseName = kind === 'plasma_profile' || kind === 'follow_line' || kind === 'v_carve' || kind === 'v_carve_medial' || kind === 'drilling' || kind === 'rough_surface' || kind === 'finish_surface'
-    || kind === 'finish_surface_cleanup' || isRotaryOperationKind(kind)
+    || kind === 'finish_surface_cleanup' || isRotaryOperationKind(kind) || isSignCutKind(kind)
     ? operationKindLabel(kind)
     : `${operationKindLabel(kind)} ${pass === 'rough' ? 'Rough' : 'Finish'}`
   if (!operations.some((operation) => operation.name === baseName)) {
@@ -447,6 +462,7 @@ export function defaultOperationForTarget(
     pocketPattern: kind === 'finish_surface' || kind === 'finish_surface_cleanup' ? 'parallel' : 'offset',
     pocketAngle: 0,
     ...(kind === 'plasma_profile' ? { plasmaSide: 'auto' as const, plasmaReverseDirection: false, plasmaLeadIn: 'arc' as const, plasmaLeadOut: 'line' as const } : {}),
+    ...(kind === 'chamfer' ? { chamferWidth: convertLength(3, 'mm', project.meta.units) } : {}),
     ...(isEdge ? { edgeStrategy: 'contour' as const } : {}),
     ...(kind === 'follow_line' ? { carveStrategy: 'direct' as const } : {}),
     // trochoidalCutWidth and trochoidalAdvance are deliberately NOT seeded.
@@ -535,6 +551,11 @@ export function fallbackOperationTarget(authoritativeProject: Project, kind: Ope
     return firstFeature
       ? { source: 'features', featureIds: [firstFeature.id] }
       : { source: 'stock' }
+  }
+
+  if (isSignCutKind(kind)) {
+    const first = project.features.find((feature) => isSignCutCompatibleFeature(kind, feature))
+    return first ? { source: 'features', featureIds: [first.id] } : { source: 'stock' }
   }
 
   if (kind === 'v_carve' || kind === 'v_carve_medial') {

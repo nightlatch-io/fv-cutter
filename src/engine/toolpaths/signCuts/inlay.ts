@@ -1,0 +1,357 @@
+/**
+ * Copyright 2026 Franja (Frank) Povazanj
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * Inlay generator: a pocket and a plug that fit each other.
+ *
+ * V-carve style. The pocket is a V-carve with a flat floor. The plug is cut
+ * upside down from a mirrored copy: at `plugDepth` below its face the plug has
+ * exactly the drawn outline, and the same V-bit gives it the slope of the
+ * pocket wall. Turned over, that outline lands on the surface of the pocket
+ * board, the plug reaches `plugDepth` into the pocket, and the boards stay
+ * `surfaceGap` apart for the saw.
+ *
+ * Straight style. Both parts are cut with an end mill, whose radius rounds the
+ * pocket's inside corners and the plug's. Both are cut from one outline with
+ * all those corners already rounded, so they match.
+ *
+ * An end mill's work is an ordinary pocket or edge route on derived shapes
+ * (`inlayCuts`); only the V-bit's walls are generated here.
+ */
+
+import ClipperLib from 'clipper-lib'
+import { createDefinitionForFeatureWithId, createFeatureInstance } from '../../../store/helpers/featureDefinitions'
+import { findOperationTool } from '../../../toolPolicy'
+import { polygonProfile, type InlaySettings, type Operation, type Point, type Project, type SketchFeature, type Tool } from '../../../types/project'
+import { applyContourDirection, checkMaxCutDepthWarning, DEFAULT_CLIPPER_SCALE, fromClipperPath, getOperationSafeZ, normalizeToolForProject, toClipperPath } from '../geometry'
+import { appendClampBlockedWarnings, clampKeepOutPaths, clampsBlockingArea, differenceClipperPaths } from '../modelProtection'
+import { offsetPaths, pushRapidAndPlunge, retractToSafe } from '../pocket'
+import { splitGuideFragmentsOutside } from '../regionDomain'
+import { regionsForPaths } from '../flatBottomVCarveTarget'
+import type { ClipperPath, NormalizedTool, ToolpathMove, ToolpathPoint, ToolpathResult } from '../types'
+import { clearFlatArea, skeletonDeeperThan, skeletonShallowerThan, vcarvePassDepths } from '../vcarveMedial/flatAreas'
+import { computeMedialAxis } from '../vcarveMedial/medialAxis'
+import { resolveMedialResolution } from '../vcarveMedial/resolution'
+import { emitMedialToolpath } from '../vcarveMedial/toolpath'
+import type { ToolpathWarning } from '../warningCodes'
+import { coveredArea, refusal, signCutResult, signShapes, SIZE_SLACK } from './signShapes'
+
+export function inlaySiblings(project: Project, operation: Operation): Operation[] {
+  const groupId = operation.inlay?.groupId
+  return project.operations.filter((other) => other.id !== operation.id && other.enabled
+    && other.kind === 'inlay' && other.inlay?.groupId === groupId)
+}
+
+function siblingTool(project: Project, operation: Operation, fits: (other: Operation, tool: Tool) => boolean): NormalizedTool | null {
+  for (const other of inlaySiblings(project, operation)) {
+    const tool = findOperationTool(project, other)
+    if (tool && fits(other, tool)) return normalizeToolForProject(tool, project)
+  }
+  return null
+}
+
+/** Everything read from the other operations of the inlay, for the toolpath cache. */
+export function inlaySiblingInputs(project: Project, operation: Operation): unknown {
+  return inlaySiblings(project, operation).map((other) => ({
+    part: other.inlay?.part,
+    tool: project.tools.find(({ id }) => id === other.toolRef) ?? null,
+  }))
+}
+
+const isVBit = (tool: { type: string }): boolean => tool.type === 'v_bit'
+const isEndMill = (tool: { type: string }): boolean => tool.type === 'flat_endmill'
+
+interface VCarveInlay {
+  /** The area the V-bit's walls enclose. */
+  opening: ClipperPath[]
+  topZ: number
+  /** Depth of the plane where the cut has the drawn outline. */
+  outlineDepth: number
+  depth: number
+  slope: number
+}
+
+interface Plan {
+  settings: InlaySettings
+  tool: NormalizedTool
+  topZ: number
+  area: ClipperPath[]
+}
+
+type Planned<T> = { value: T } | { warning: ToolpathWarning }
+
+function offsetArea(project: Project, paths: ClipperPath[], distance: number): ClipperPath[] {
+  if (paths.length === 0 || Math.abs(distance) * DEFAULT_CLIPPER_SCALE < 1) return paths
+  return offsetPaths(paths, distance * DEFAULT_CLIPPER_SCALE, project.meta.units, ClipperLib.JoinType.jtRound)
+}
+
+function planInlay(project: Project, operation: Operation): Planned<Plan> {
+  const toolRecord = findOperationTool(project, operation)
+  if (!toolRecord) return { warning: { code: 'noToolAssigned' } }
+  const tool = normalizeToolForProject(toolRecord, project)
+  const settings = operation.inlay
+  if (!settings) return { warning: { code: 'inlayDepthInvalid' } }
+  if (!isEndMill(tool) && !(isVBit(tool) && settings.style === 'v_carve')) return { warning: { code: 'inlayNeedsTool' } }
+  if (!(tool.diameter > 0)) return { warning: { code: 'toolDiameterPositive' } }
+  const { style, pocketDepth, plugDepth, surfaceGap, margin, fitGap } = settings
+  const valid = pocketDepth > 0 && plugDepth > 0 && (style === 'straight'
+    ? fitGap >= 0
+    : plugDepth <= pocketDepth + SIZE_SLACK && surfaceGap > 0 && margin > 0)
+  if (!valid) return { warning: { code: 'inlayDepthInvalid' } }
+  const shapes = signShapes(project, operation).filter(({ closed }) => closed)
+  const area = coveredArea(shapes)
+  if (area.length === 0) return { warning: { code: 'signCutNoShapes' } }
+  const topZ = Math.max(...shapes.map((shape) => shape.topZ))
+  const depth = settings.part === 'pocket' ? pocketDepth : style === 'straight' ? plugDepth : plugDepth + surfaceGap
+  if (topZ - depth < -SIZE_SLACK) return { warning: { code: 'signCutTooDeep', params: { depth: depth.toFixed(2) } } }
+  return { value: { settings, tool, topZ, area } }
+}
+
+function planVCarve(project: Project, operation: Operation, { settings, tool, topZ, area }: Plan): Planned<VCarveInlay> {
+  const bit = isVBit(tool) ? tool : siblingTool(project, operation, (_, candidate) => isVBit(candidate))
+  if (!bit) return { warning: { code: 'inlayNeedsVBit' } }
+  if (!(bit.vBitAngle && bit.vBitAngle > 0 && bit.vBitAngle < 180)) return { warning: { code: 'vBitAngleRange' } }
+  const slope = Math.tan((bit.vBitAngle * Math.PI) / 360)
+  const plug = settings.part === 'plug'
+  const outlineDepth = plug ? settings.plugDepth : 0
+  const depth = plug ? settings.plugDepth + settings.surfaceGap : settings.pocketDepth
+  if (depth * slope > bit.radius + SIZE_SLACK) {
+    return { warning: { code: 'signCutToolTooSmall', params: { diameter: (2 * depth * slope).toFixed(2) } } }
+  }
+  if (!plug) return { value: { opening: area, topZ, outlineDepth, depth, slope } }
+
+  // Round corners at least as wide as the wall, so the V-bit has no corner of the border to carve.
+  const border = Math.max(settings.margin, settings.surfaceGap * slope * 1.05)
+  const xs = area.flatMap((path) => path.map(({ X }) => X / DEFAULT_CLIPPER_SCALE))
+  const ys = area.flatMap((path) => path.map(({ Y }) => Y / DEFAULT_CLIPPER_SCALE))
+  let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity]
+  for (const x of xs) { minX = Math.min(minX, x); maxX = Math.max(maxX, x) }
+  for (const y of ys) { minY = Math.min(minY, y); maxY = Math.max(maxY, y) }
+  const box = toClipperPath([{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }])
+  const opening = differenceClipperPaths(offsetArea(project, [box], border), area)
+  return { value: { opening, topZ, outlineDepth, depth, slope } }
+}
+
+/** The flat floor at full depth, before an end mill's radius limits it. */
+function flatFloor(project: Project, { opening, depth, outlineDepth, slope }: VCarveInlay): ClipperPath[] {
+  return offsetArea(project, opening, -(depth - outlineDepth) * slope)
+}
+
+/** The part of an area an end mill can cover. */
+function millable(project: Project, area: ClipperPath[], radius: number): ClipperPath[] {
+  return offsetArea(project, offsetArea(project, area, -radius), radius)
+}
+
+interface CutShape {
+  operation: 'add' | 'subtract'
+  points: Point[]
+}
+
+/** The project reduced to the shapes of one derived cut; models stay for travel heights. */
+function projectWithShapes(project: Project, shapes: CutShape[], topZ: number, bottomZ: number): Project {
+  const featureDefinitions = { ...project.featureDefinitions }
+  const models = project.features.filter((feature) => featureDefinitions[feature.definitionId]?.operation === 'model')
+  const features = shapes.map(({ operation, points }, index) => {
+    const feature: SketchFeature = {
+      id: `inlay-shape-${index}`,
+      name: `Inlay ${index + 1}`,
+      kind: 'polygon',
+      folderId: null,
+      sketch: { profile: polygonProfile(points), origin: { x: 0, y: 0 }, orientationAngle: 0, dimensions: [], constraints: [] },
+      operation, z_top: topZ, z_bottom: bottomZ, visible: true, locked: false,
+    }
+    const { definitionId, definition } = createDefinitionForFeatureWithId(feature, feature.id)
+    featureDefinitions[definitionId] = definition
+    return createFeatureInstance(feature, definitionId)
+  })
+  return { ...project, featureDefinitions, features: [...models, ...features] }
+}
+
+function derivedCut(
+  project: Project, operation: Operation, kind: 'pocket' | 'edge_route_inside' | 'edge_route_outside',
+  shapes: CutShape[], topZ: number, bottomZ: number,
+): { project: Project; operation: Operation } {
+  const role = kind === 'edge_route_outside' ? 'add' : 'subtract'
+  const local = projectWithShapes(project, shapes, topZ, bottomZ)
+  const featureIds = shapes.flatMap((shape, index) => (shape.operation === role ? [`inlay-shape-${index}`] : []))
+  const { inlay: _inlay, ...rest } = operation
+  return {
+    project: local,
+    operation: {
+      ...rest, kind, pass: 'rough', target: { source: 'features', featureIds }, machiningOrder: 'level_first',
+      stockToLeaveRadial: 0, stockToLeaveAxial: 0, cornerRelief: 'none',
+      ...(kind === 'pocket' ? {} : { edgeStrategy: 'contour' as const }),
+    },
+  }
+}
+
+function pocketCut(project: Project, operation: Operation, area: ClipperPath[], topZ: number, bottomZ: number) {
+  const shapes = regionsForPaths(area).flatMap(({ outer, islands }): CutShape[] => [
+    { operation: 'subtract', points: outer },
+    ...islands.map((points) => ({ operation: 'add' as const, points })),
+  ])
+  return derivedCut(project, operation, 'pocket', shapes, topZ, bottomZ)
+}
+
+/** One outline that both cutters can follow into every corner. */
+function matchedOutline(project: Project, area: ClipperPath[], pocketRadius: number, plugRadius: number): ClipperPath[] {
+  let outline = area
+  for (let pass = 0; pass < 2; pass += 1) {
+    outline = offsetArea(project, millable(project, outline, pocketRadius), plugRadius)
+    outline = offsetArea(project, outline, -plugRadius)
+  }
+  return outline
+}
+
+interface InlayCuts {
+  cuts: { project: Project; operation: Operation }[]
+  warnings: ToolpathWarning[]
+}
+
+/** The ordinary cuts an end mill makes for its part of the inlay; null when the V-bit generator has to answer. */
+export function inlayCuts(project: Project, operation: Operation): InlayCuts | null {
+  const planned = planInlay(project, operation)
+  if ('warning' in planned || !isEndMill(planned.value.tool)) return null
+  const { settings, tool, topZ, area } = planned.value
+  if (settings.style === 'v_carve') {
+    const carve = planVCarve(project, operation, planned.value)
+    if ('warning' in carve) return null
+    const floor = millable(project, flatFloor(project, carve.value), tool.radius)
+    if (floor.length === 0) return { cuts: [], warnings: [{ code: 'inlayNothingToClear' }] }
+    return { cuts: [pocketCut(project, operation, floor, topZ, topZ - carve.value.depth)], warnings: [] }
+  }
+
+  const mate = siblingTool(project, operation, (other, candidate) => isEndMill(candidate) && other.inlay?.part !== settings.part) ?? tool
+  const [pocketTool, plugTool] = settings.part === 'pocket' ? [tool, mate] : [mate, tool]
+  const outline = matchedOutline(project, area, pocketTool.radius, plugTool.radius)
+  if (outline.length === 0) return { cuts: [], warnings: [{ code: 'inlayNothingToClear' }] }
+  if (settings.part === 'pocket') {
+    return { cuts: [pocketCut(project, operation, outline, topZ, topZ - settings.pocketDepth)], warnings: [] }
+  }
+  const regions = regionsForPaths(offsetArea(project, outline, -settings.fitGap))
+  const bottomZ = Math.max(0, topZ - settings.plugDepth)
+  const holes = regions.flatMap(({ islands }) => islands.map((points): CutShape => ({ operation: 'subtract', points })))
+  const outers = regions.map(({ outer }): CutShape => ({ operation: 'add', points: outer }))
+  const cuts = [
+    // Holes first, while the plug is still held by its board.
+    ...(holes.length > 0 ? [derivedCut(project, operation, 'edge_route_inside', holes, topZ, bottomZ)] : []),
+    ...(outers.length > 0 ? [derivedCut(project, operation, 'edge_route_outside', outers, topZ, bottomZ)] : []),
+  ]
+  return { cuts, warnings: cuts.length > 0 ? [] : [{ code: 'inlayNothingToClear' }] }
+}
+
+/** Rings that reach from the wall to the area the end mill cleared. */
+function cutWallRings(params: {
+  project: Project
+  operation: Operation
+  walls: ClipperPath[]
+  cleared: ClipperPath[]
+  stepover: number
+  z: number
+  safeZ: number
+  moves: ToolpathMove[]
+  position: ToolpathPoint | null
+}): ToolpathPoint | null {
+  const { project, operation, walls, cleared, stepover, z, safeZ, moves } = params
+  let position = params.position
+  const reached = offsetArea(project, cleared, -stepover * 0.05)
+  for (let ring = walls, index = 0; ring.length > 0; ring = offsetArea(project, ring, -stepover), index += 1) {
+    const loops = applyContourDirection(ring.map((path) => fromClipperPath(path)), operation.cutDirection ?? 'conventional')
+      .filter((points) => points.length >= 3)
+      .map((points) => ({ points, closed: true }))
+    // The first ring makes the wall, so it is always cut whole.
+    const pieces = index === 0 ? loops : splitGuideFragmentsOutside(loops, reached)
+    if (pieces.length === 0) break
+    for (const { points, closed } of pieces) {
+      const route = closed ? [...points, points[0]] : points
+      position = pushRapidAndPlunge(moves, retractToSafe(moves, position, safeZ), { ...route[0], z }, safeZ)
+      for (const { x, y } of route.slice(1)) {
+        const to: ToolpathPoint = { x, y, z }
+        moves.push({ kind: 'cut', from: position, to })
+        position = to
+      }
+    }
+  }
+  return retractToSafe(moves, position, safeZ)
+}
+
+export function generateInlayToolpath(project: Project, operation: Operation): ToolpathResult {
+  const planned = planInlay(project, operation)
+  if ('warning' in planned) return refusal(operation, planned.warning)
+  const carve = planVCarve(project, operation, planned.value)
+  if ('warning' in carve) return refusal(operation, carve.warning)
+  const { tool, settings } = planned.value
+  const { topZ, outlineDepth, depth, slope } = carve.value
+  const stepover = operation.stepover * tool.diameter
+  if (!(stepover > 0)) return refusal(operation, { code: 'contourSpacingPositive' })
+
+  const warnings: ToolpathWarning[] = []
+  const depthWarning = checkMaxCutDepthWarning(tool, depth)
+  if (depthWarning) warnings.push(depthWarning)
+  const clamps = { z: topZ - depth, expansion: tool.radius }
+  appendClampBlockedWarnings(warnings, clampsBlockingArea(project, carve.value.opening, clamps))
+  const opening = differenceClipperPaths(carve.value.opening, clampKeepOutPaths(project, clamps))
+
+  const mill = siblingTool(project, operation, (other, candidate) => isEndMill(candidate) && other.inlay?.part === settings.part)
+  const cleared = mill ? millable(project, flatFloor(project, { ...carve.value, opening }), mill.radius) : []
+  const regions = regionsForPaths(opening).flatMap((region) => {
+    const sampling = resolveMedialResolution(region)
+    if (!sampling) return []
+    const resolution = sampling.resolution
+    return [{ graph: computeMedialAxis(region, { resolution }), resolution }]
+  })
+
+  const safeZ = getOperationSafeZ(project)
+  const moves: ToolpathMove[] = []
+  let position: ToolpathPoint | null = null
+  let previous = 0
+  for (const level of vcarvePassDepths(depth, operation.stepdown)) {
+    // Above the outline plane the bit reaches past the outline, because the plug narrows towards its face.
+    const walls = offsetArea(project, opening, -(level - outlineDepth) * slope)
+    const z = topZ - level
+    if (cleared.length > 0) {
+      position = cutWallRings({ project, operation, walls, cleared, stepover, z, safeZ, moves, position })
+    } else {
+      for (const region of regionsForPaths(walls)) {
+        position = clearFlatArea({
+          region, wallInset: 0, stepover, z, safeZ, units: project.meta.units,
+          direction: operation.cutDirection ?? 'conventional', moves, position,
+        })
+      }
+    }
+    const reach = level - outlineDepth
+    if (reach > 0) {
+      for (const { graph, resolution } of regions) {
+        // Wider places are the rings' work; what they reach stops where the skeleton starts to rise.
+        const narrow = skeletonShallowerThan(skeletonDeeperThan(graph, Math.max(0, previous - outlineDepth) * slope), reach * slope)
+        if (narrow.nodes.length === 0) continue
+        position = emitMedialToolpath(narrow, {
+          topZ: topZ - outlineDepth,
+          maxDepth: reach,
+          slope,
+          safeZ,
+          simplifyTolerance: resolution * 0.25,
+          enableChainLinks: true,
+          redundancyTolerance: resolution * 0.75,
+          debugSource: operation.debugToolpath === true ? 'medial-axis' : undefined,
+        }, moves, position)
+      }
+    }
+    previous = level
+  }
+  retractToSafe(moves, position, safeZ)
+  return signCutResult(operation, moves, warnings)
+}

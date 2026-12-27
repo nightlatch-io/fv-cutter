@@ -114,6 +114,7 @@ type PlanarRow = Exclude<OperationKind, 'plasma_profile' | 'rotary_rough' | 'rot
 
 const PLANAR_ROWS: PlanarRow[] = [
   'pocket', 'edge_route_inside', 'edge_route_outside', 'v_carve', 'v_carve_medial', 'follow_line',
+  'chamfer', 'fluting', 'inlay',
   'surface_clean', 'rough_surface', 'finish_surface', 'finish_surface_cleanup',
   'drilling:simple', 'drilling:peck', 'drilling:dwell', 'drilling:chip_breaking', 'drilling:helical', 'drilling:countersink',
 ]
@@ -189,6 +190,12 @@ function planarProject(units: Units, face: 'top' | 'bottom'): { project: Project
   make('v_carve', 'v_carve', ['vc'], 'vbit')
   make('v_carve_medial', 'v_carve_medial', ['vc'], 'vbit')
   make('follow_line', 'follow_line', ['line'], 'flat', { carveDepth: len(1) })
+  make('chamfer', 'chamfer', ['vc'], 'vbit', { chamferWidth: len(1), chamferSide: 'inside' })
+  make('fluting', 'fluting', ['line'], 'ball', { carveDepth: len(1) })
+  make('inlay', 'inlay', ['pocket'], 'vbit', {
+    stepover: 0.05,
+    inlay: { groupId: 'inlay', part: 'pocket', style: 'v_carve', pocketDepth: len(2), plugDepth: len(1.5), surfaceGap: len(1), margin: len(3), fitGap: 0 },
+  })
   make('surface_clean', 'surface_clean', ['boss'], 'flat', { stepdown: len(0.5) })
   make('rough_surface', 'rough_surface', ['model'], 'flat', { stepdown: len(2) })
   make('finish_surface', 'finish_surface', ['model'], 'ball', { stepover: 0.5 })
@@ -420,6 +427,7 @@ const KINDS: Record<OperationKind, true> = {
   plasma_profile: true, pocket: true, v_carve: true, v_carve_medial: true, edge_route_inside: true,
   edge_route_outside: true, surface_clean: true, rotary_rough: true, rotary_finish: true, rough_surface: true,
   finish_surface: true, finish_surface_cleanup: true, follow_line: true, drilling: true,
+  chamfer: true, fluting: true, inlay: true,
 }
 for (const kind of Object.keys(KINDS)) {
   assert(Object.keys(EXPECTED).some((key) => key.split('|')[0].split(':')[0] === kind), `${kind} has a row in the table`)

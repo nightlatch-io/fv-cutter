@@ -304,7 +304,7 @@ function cleanClipperPath(path: ClipperPath, minDist: number): ClipperPath {
   return out
 }
 
-function offsetPaths(
+export function offsetPaths(
   paths: ClipperPath[],
   delta: number,
   units: Units,

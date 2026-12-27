@@ -43,7 +43,7 @@
  */
 
 import { isBarStock, isSquareStock } from '../types/barStock'
-import { isRotaryOperationKind } from '../types/project'
+import { isRotaryOperationKind, isSignCutKind } from '../types/project'
 import { activeSetup } from '../store/helpers/activeFace'
 import { aroundFeaturesActive } from '../store/helpers/projectType'
 import type {
@@ -261,7 +261,7 @@ export function judgeTargetFromFace(
   const status: TargetFaceStatus = kind && isRotaryOperationKind(kind)
     ? aroundFeaturesActive(project) && face === 'around'
       && (model || isRotaryRegion(project, feature)) ? 'same-face' : 'rejected'
-    : face === 'around' && model ? 'rejected'
+    : face === 'around' && (model || (kind && isSignCutKind(kind))) ? 'rejected'
     : authoringFace === face ? 'same-face'
     : face !== 'around' && authoringFace !== 'around' && (through || model) ? 'cross-face' : 'rejected'
   return {

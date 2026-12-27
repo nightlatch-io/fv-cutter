@@ -641,6 +641,14 @@ export function mergeCamjFolders(input: MergeCamjFoldersInput): MergeCamjFolders
   const reservedOperationNames: string[] = []
   const operationIds = new Map(operationsToImport.map((operation) => [operation.id, nextId('op')]))
   const newOperations: Operation[] = []
+  const inlayGroupIds = currentProject.operations.flatMap(({ inlay }) => (inlay ? [inlay.groupId] : []))
+  const inlayGroups = new Map<string, string>()
+  for (const { inlay } of operationsToImport) {
+    if (!inlay || inlayGroups.has(inlay.groupId)) continue
+    const groupId = uniqueName(inlay.groupId, inlayGroupIds)
+    inlayGroupIds.push(groupId)
+    inlayGroups.set(inlay.groupId, groupId)
+  }
   for (const operation of operationsToImport) {
     const newOpId = operationIds.get(operation.id)
     if (newOpId === undefined) continue
@@ -683,6 +691,7 @@ export function mergeCamjFolders(input: MergeCamjFoldersInput): MergeCamjFolders
         },
       } : {}),
       id: newOpId,
+      ...(operation.inlay ? { inlay: { ...operation.inlay, groupId: inlayGroups.get(operation.inlay.groupId) ?? operation.inlay.groupId } } : {}),
       ...(operation.chainLink && rootId ? { chainLink: { ...operation.chainLink, rootId } } : {}),
       name: opName,
       target,

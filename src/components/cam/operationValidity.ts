@@ -24,13 +24,14 @@
  * extracted verbatim from `CAMPanel.tsx` so the panel's hints are unchanged.
  */
 
-import { isRotaryOperationKind } from '../../types/project'
+import { isRotaryOperationKind, isSignCutKind } from '../../types/project'
 import { isBarStock } from '../../types/barStock'
 import { operationFace, targetAllowedInSetup } from '../../engine/setupTargets'
 import { activeFace } from '../../store/helpers/activeFace'
 import type { SelectionState } from '../../store/types'
 import type { Operation, OperationKind, OperationPass, OperationTarget, Project, SetupFace } from '../../types/project'
 import { isConstruction, isMachinable, isRegion } from '../../store/helpers/featureRoles'
+import { isSignCutCompatibleFeature } from '../../store/helpers/signCutTargets'
 import { isVCarveCompatibleFeature } from '../../store/helpers/vcarveTargets'
 import { featureHasClosedGeometry, featureHasShapeWithOperation } from '../../text'
 import { resolvedFeatureMap, resolveFeatureInstances, type ResolvedSketchFeature } from '../../store/helpers/resolveFeatures'
@@ -73,6 +74,12 @@ export function operationKindLabel(kind: OperationKind): string {
       return camT('cam.opLabel.followLine')
     case 'drilling':
       return camT('cam.opLabel.drilling')
+    case 'chamfer':
+      return camT('cam.opLabel.chamfer')
+    case 'fluting':
+      return camT('cam.opLabel.fluting')
+    case 'inlay':
+      return camT('cam.opLabel.inlay')
     default:
       return 'Unknown'
   }
@@ -82,8 +89,16 @@ export function operationRequiresClosedProfiles(kind: OperationKind): boolean {
   return kind === 'pocket' || kind === 'v_carve' || kind === 'v_carve_medial' || kind === 'edge_route_inside' || kind === 'edge_route_outside' || kind === 'surface_clean'
 }
 
+function signCutHint(kind: OperationKind): string {
+  return camT(kind === 'chamfer' ? 'cam.hint.chamfer' : kind === 'fluting' ? 'cam.hint.fluting' : 'cam.hint.inlay')
+}
+
 function emptySelectionHint(kind: OperationKind): string {
   switch (kind) {
+    case 'chamfer':
+    case 'fluting':
+    case 'inlay':
+      return signCutHint(kind)
     case 'drilling':
       return camT('cam.hint.empty.drilling')
     case 'follow_line':
@@ -249,6 +264,12 @@ function getOperationAddHintWithMap(
     return features.length > 0 && features.every((feature) => feature !== undefined
       && feature.kind !== 'stl' && ['add', 'subtract', 'line'].includes(feature.operation)
       && featureHasClosedGeometry(feature)) ? null : camT('cam.plasma.closedOnly')
+  }
+
+  if (isSignCutKind(kind)) {
+    const features = selection.selectedFeatureIds.map((id) => featureById.get(id))
+    return features.length > 0 && features.every((feature) => feature !== undefined && isSignCutCompatibleFeature(kind, feature))
+      ? null : signCutHint(kind)
   }
 
   if (kind === 'drilling') {
@@ -503,6 +524,9 @@ const QUICK_OPERATION_GROUP: Record<OperationKind, QuickOperationGroup> = {
   surface_clean: '2d',
   follow_line: '2d',
   drilling: '2d',
+  chamfer: '2d',
+  fluting: '2d',
+  inlay: '2d',
   rotary_rough: '3d',
   rotary_finish: '3d',
   rough_surface: '3d',
@@ -537,6 +561,9 @@ const QUICK_OPERATION_KINDS: OperationKind[] = [
   'surface_clean',
   'follow_line',
   'drilling',
+  'chamfer',
+  'fluting',
+  'inlay',
   'plasma_profile',
   'rough_surface',
   'finish_surface',
@@ -572,6 +599,12 @@ export function quickOperationLabel(kind: OperationKind): string {
       return camT('cam.quickOp.followLine')
     case 'drilling':
       return camT('cam.quickOp.drilling')
+    case 'chamfer':
+      return camT('cam.quickOp.chamfer')
+    case 'fluting':
+      return camT('cam.quickOp.fluting')
+    case 'inlay':
+      return camT('cam.quickOp.inlay')
     case 'plasma_profile':
       return camT('cam.quickOp.plasmaProfile')
     case 'rotary_rough':

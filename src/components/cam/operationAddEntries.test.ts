@@ -101,6 +101,12 @@ for (const kind of ['pocket', 'follow_line', 'drilling'] as const) {
   assert(aroundKinds.includes(kind), `Around still offers ${kind}`)
 }
 // A plasma cut goes through a flat plate; it does not belong on the sheet.
+assert(!aroundKinds.some((kind) => ['chamfer', 'fluting', 'inlay'].includes(kind)), 'the sign cuts have no wrapped form')
+{
+  const flat = operationAddEntries(ROUND, noSelection(), 'router', 'top').map(({ kind }) => kind)
+  assert(flat.indexOf('straight_inlay') === flat.indexOf('inlay') + 1 && flat.includes('inlay'), 'both inlay styles are listed together')
+  assert(!operationAddEntries(ROUND, noSelection(), 'router', 'around').some(({ kind }) => kind === 'straight_inlay'), 'neither inlay style is offered on Around')
+}
 assert(!aroundKinds.includes('plasma_profile'), 'Around does not offer the flat plasma cut')
 
 // On a flat face the surface strategies are back and the rotary rows are gone.

@@ -48,6 +48,7 @@ import {
   type OperationFootprint,
 } from '../../engine/toolpaths'
 import type { ToolpathResult } from '../../engine/toolpaths'
+import { inlaySiblingInputs } from '../../engine/toolpaths/signCuts/inlay'
 import {
   rotaryPrecedingRoughs,
   type RotaryRoughDependency,
@@ -182,6 +183,16 @@ export function operationComputationEquals(a: Operation, b: Operation): boolean 
     && (a.rotaryContinuousHelix ?? false) === (b.rotaryContinuousHelix ?? false)
     && (a.followModelSurface ?? false) === (b.followModelSurface ?? false)
     && (a.clearFlatAreas ?? false) === (b.clearFlatAreas ?? false)
+    && a.chamferWidth === b.chamferWidth
+    && a.chamferAngle === b.chamferAngle
+    && a.chamferSide === b.chamferSide
+    && a.chamferLineEdge === b.chamferLineEdge
+    && a.chamferOvercut === b.chamferOvercut
+    && a.fluteRamp === b.fluteRamp
+    && a.fluteRampPercent === b.fluteRampPercent
+    && a.fluteRampShape === b.fluteRampShape
+    && a.fluteReverse === b.fluteReverse
+    && projectsEqual(a.inlay ?? null, b.inlay ?? null)
     && a.stockToLeaveRadial === b.stockToLeaveRadial
     && a.stockToLeaveAxial === b.stockToLeaveAxial
     && a.finishWalls === b.finishWalls
@@ -355,6 +366,8 @@ export function cacheInputsValid(
   if (
     !sameBlank(inputs, operation, project)
     || !operationComputationEquals(inputs.operation, operation)
+    // An inlay cut is shaped by the cutters of the inlay's other operations.
+    || (operation.inlay && !projectsEqual(inlaySiblingInputs(inputs.project, operation), inlaySiblingInputs(project, operation)))
     || inputs.stock !== project.stock
     || (project.stock.shaped && inputs.project.origin.z !== project.origin.z)
     || inputs.clamps !== project.clamps

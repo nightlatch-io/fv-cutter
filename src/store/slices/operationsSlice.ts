@@ -27,6 +27,7 @@ import type {
   Project,
   Tool,
 } from '../../types/project'
+import { buildInlay, withInlayGroupInStep } from '../helpers/inlayGroup'
 import { activeSetup } from '../helpers/activeFace'
 import { setupForOperation } from '../../engine/setupOrientation'
 import { nextUniqueGeneratedId } from '../helpers/ids'
@@ -40,6 +41,7 @@ export type OperationsSlice = Pick<
   ProjectStore,
   | 'addOperation'
   | 'addFlatBottomVCarve'
+  | 'addInlay'
   | 'updateOperation'
   | 'createRestOperation'
   | 'applyCamPlan'
@@ -114,6 +116,7 @@ export function createOperationsSlice(
     },
 
     addOperation: (kind, pass, target, libraryTools) => {
+      if (kind === 'inlay') return get().addInlay(target, 'v_carve', libraryTools)
       const state = get()
       if (!isOperationTargetValid(state.project, kind, target)) {
         return null
@@ -242,6 +245,21 @@ export function createOperationsSlice(
       return id
     },
 
+    addInlay: (target, style, libraryTools = []) => {
+      const { project } = get()
+      const inlay = buildInlay(project, target, style, libraryTools)
+      if (!inlay) return null
+      set((state) => ({
+        project: { ...inlay.project, meta: { ...project.meta, modified: new Date().toISOString() } },
+        history: {
+          past: [...state.history.past, cloneProject(project)].slice(-100),
+          future: [],
+          transactionStart: null,
+        },
+      }))
+      return inlay.operationId
+    },
+
     updateOperation: (id, patch) =>
       set((s) => {
         const current = s.project.operations.find((operation) => operation.id === id)
@@ -253,6 +271,7 @@ export function createOperationsSlice(
         const flatBottom = current.flatBottomVCarve
           || s.project.operations.find(({ id }) => id === current.chainLink?.rootId)?.flatBottomVCarve
         if (flatBottom && patch.kind !== undefined && patch.kind !== current.kind) return {}
+        if ((patch.kind === 'inlay') !== (current.kind === 'inlay') && patch.kind !== undefined) return {}
         const next = { ...current, ...patch }
         const tool = s.project.tools.find((candidate) => candidate.id === next.toolRef)
         if (flatBottom && tool && patch.toolRef !== undefined
@@ -305,6 +324,7 @@ export function createOperationsSlice(
               : operation
           ))
         }
+        if (owner) nextProject.operations = withInlayGroupInStep(nextProject.operations, current, owner)
         if (projectsEqual(nextProject, s.project)) {
           return {}
         }

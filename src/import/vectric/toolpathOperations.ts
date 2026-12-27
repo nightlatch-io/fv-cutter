@@ -220,9 +220,9 @@ function drillSettings(toolpath: VectricToolpath, context: CutContext): CutSetti
 function profileSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
   const { settings } = toolpath
   const { unitScale, hasModels } = context
-  const kind = profileKind(toolpath)
-  if (!kind) return null
   const page = settingsPage(settings, '_ppd')
+  const kind = page.flag('DoFluting') ? 'fluting' : profileKind(toolpath)
+  if (!kind) return null
   if (page.flag('ProjectToolpath') && hasModels) return null
   const cutDepth = page.inches('CutDepth')
   const passes = passCount(settings)
@@ -236,7 +236,11 @@ function profileSettings(toolpath: VectricToolpath, context: CutContext): CutSet
   if (stepIn > 0) patch.stepdown = round(stepIn * unitScale)
   let omitted = lead.flag('DoRamping') || lead.flag('DoLeadOut')
 
-  if (kind === 'follow_line') {
+  if (kind === 'fluting') {
+    patch.carveDepth = round(cutDepth * unitScale)
+    // Which settings hold the ramp is not confirmed, so the cut gets the default ramp.
+    omitted = true
+  } else if (kind === 'follow_line') {
     patch.carveDepth = round(cutDepth * unitScale)
     patch.maxCarveDepth = patch.carveDepth
     omitted ||= allowance !== 0 || ramp.flag('DoRamping')
@@ -432,7 +436,7 @@ export function planVectricToolpaths(params: {
     }
 
     const fits = (feature: SketchFeature): boolean => (
-      cut.kind === 'follow_line' || (cut.kind === 'drilling' ? feature.kind === 'circle' : featureHasClosedGeometry(feature))
+      cut.kind === 'follow_line' || cut.kind === 'fluting' || (cut.kind === 'drilling' ? feature.kind === 'circle' : featureHasClosedGeometry(feature))
     )
     const targets = ids.map((id) => byId.get(id)!).filter(fits)
     if (targets.length === 0 || !(cut.cutDepth > 0) || !(stock.thickness > cut.startDepth * unitScale)) {
@@ -456,7 +460,10 @@ export function planVectricToolpaths(params: {
         patch.verticalOvercut = overcut
         spoilboardDepth = Math.max(spoilboardDepth, overcut)
       } else {
-        if (patch.carveDepth !== undefined) patch.carveDepth = patch.maxCarveDepth = round(stock.thickness - start)
+        if (patch.carveDepth !== undefined) {
+          patch.carveDepth = round(stock.thickness - start)
+          if (patch.maxCarveDepth !== undefined) patch.maxCarveDepth = patch.carveDepth
+        }
         report('toolpath-depth-limited', { name })
       }
     }
