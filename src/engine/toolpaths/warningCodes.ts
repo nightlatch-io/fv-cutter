@@ -84,6 +84,17 @@ export type ToolpathWarningCode =
   | 'noToolAssigned'
   | 'vBitAngleRange'
   | 'maxCarveDepthPositive'
+  // sign cuts: chamfer, fluting and inlay
+  | 'signCutNoShapes'
+  | 'signCutTooDeep'
+  | 'signCutToolTooSmall'
+  | 'chamferSizeInvalid'
+  | 'chamferNoRoom'
+  | 'inlayNeedsTool'
+  | 'inlayNeedsVBit'
+  | 'inlayDepthInvalid'
+  | 'inlayNothingToClear'
+  | 'inlayOffStock'
   // v-carve medial
   | 'vcarveMedialWrongKind'
   | 'vcarveMedialNeedsVBit'
@@ -755,6 +766,12 @@ const ERROR_CODES: ReadonlySet<ToolpathWarningCode> = new Set<ToolpathWarningCod
   'postRotaryTurnWithoutClearance',
   'postRotaryInchUnits',
   'edgeVerticalOvercutInvalid',
+  'signCutTooDeep',
+  'signCutToolTooSmall',
+  'chamferSizeInvalid',
+  'inlayNeedsTool',
+  'inlayNeedsVBit',
+  'inlayDepthInvalid',
 ])
 
 /**

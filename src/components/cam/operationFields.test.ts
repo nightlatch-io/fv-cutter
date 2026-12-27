@@ -66,6 +66,9 @@ const ALL_KINDS: OperationKind[] = [
   'finish_surface_cleanup',
   'follow_line',
   'drilling',
+  'chamfer',
+  'fluting',
+  'inlay',
 ]
 
 const ALL_PASSES: OperationPass[] = ['rough', 'finish']
@@ -141,7 +144,29 @@ function everyOperationShape(): Operation[] {
       }
     }
   }
+  const inlay = { groupId: 'inlay', part: 'pocket' as const, pocketDepth: 5, plugDepth: 4, surfaceGap: 2, margin: 5, fitGap: 0.1 }
+  shapes.push(
+    makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'v_carve' } }),
+    makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'straight' } }),
+  )
   return shapes
+}
+
+function testSignCutsShowOnlyWhatTheyUse() {
+  const tool = (type: 'v_bit' | 'ball_endmill') => ({ ...defaultTool('mm', 1), type })
+  const visible = (operation: Operation, type: 'v_bit' | 'ball_endmill') => OPERATION_FIELD_GROUPS
+    .flatMap((group) => operationFieldsForGroup(group.id, operation, tool(type)))
+    .map((field) => field.id)
+  const chamfer = makeOperation({ kind: 'chamfer' })
+  assert(!visible(chamfer, 'v_bit').includes('chamferAngle') && !visible(chamfer, 'v_bit').includes('stepover'), 'a V-bit sets the chamfer angle itself')
+  assert(visible(chamfer, 'ball_endmill').includes('chamferAngle') && visible(chamfer, 'ball_endmill').includes('stepover'), 'a ball nose chamfer offers angle and stepover')
+  assert(!visible(chamfer, 'ball_endmill').includes('chamferOvercut'), 'overcut belongs to the V-bit')
+  assert(visible(makeOperation({ kind: 'fluting', fluteRamp: 'start' }), 'ball_endmill').includes('fluteRampPercent'), 'a partial ramp has a length')
+  assert(!visible(makeOperation({ kind: 'fluting', fluteRamp: 'full' }), 'ball_endmill').includes('fluteRampPercent'), 'a full ramp has no length')
+  for (const kind of ['chamfer', 'fluting', 'inlay'] as const) {
+    const fields = visible(makeOperation({ kind }), 'v_bit')
+    assert(!fields.includes('pass') && !fields.includes('stockToLeaveRadial'), `${kind} offers no pass choice and no stock to leave`)
+  }
 }
 
 function testEveryDeclaredIdHasExactlyOneRow() {
@@ -259,7 +284,7 @@ function testScallopHeightHidesTheOverridesItReplaces() {
 
 function testEveryFieldIsReachable() {
   const shapes = everyOperationShape()
-  const tools = (['ball_endmill', 'flat_endmill'] as const).map((type) => ({ ...defaultTool('mm', 1), type }))
+  const tools = (['ball_endmill', 'flat_endmill', 'v_bit'] as const).map((type) => ({ ...defaultTool('mm', 1), type }))
   for (const field of OPERATION_FIELDS) {
     assert(
       shapes.some((operation) => tools.some((tool) => field.appliesTo(operation, tool))),
@@ -620,6 +645,7 @@ function testEmptyNoteStartsAsALink() {
 
 testEveryDeclaredIdHasExactlyOneRow()
 testEveryFieldNamesADeclaredGroup()
+testSignCutsShowOnlyWhatTheyUse()
 testEveryFieldIsReachable()
 testEveryKindRendersAtLeastOneGroup()
 testScallopHeightIsOnlyOfferedForBallEndmillSurfaceFinishing()

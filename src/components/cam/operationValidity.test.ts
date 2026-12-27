@@ -661,8 +661,8 @@ const PLASMA_MACHINES = [bundled('qtplasmac'), bundled('grbl-plasma')]
 
 /** The milling menu each feature offered before the plasma kind existed. */
 const MILLING_MENU_BY_FEATURE: Record<'add' | 'subtract' | 'model', Array<OperationKind | 'flat_bottom_v_carve'>> = {
-  add: ['edge_route_outside', 'surface_clean', 'follow_line', 'flat_bottom_v_carve'],
-  subtract: ['pocket', 'edge_route_inside', 'v_carve', 'v_carve_medial', 'flat_bottom_v_carve', 'follow_line'],
+  add: ['edge_route_outside', 'surface_clean', 'follow_line', 'chamfer', 'fluting', 'flat_bottom_v_carve'],
+  subtract: ['pocket', 'edge_route_inside', 'v_carve', 'v_carve_medial', 'flat_bottom_v_carve', 'follow_line', 'chamfer', 'fluting', 'inlay'],
   model: [
     'edge_route_outside',
     'surface_clean',

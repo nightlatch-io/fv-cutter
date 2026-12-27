@@ -892,6 +892,14 @@ export type OperationKind =
   | 'finish_surface_cleanup'
   | 'follow_line'
   | 'drilling'
+  | 'chamfer'
+  | 'fluting'
+  | 'inlay'
+
+/** Kinds that cut flat work only: they have no wrapped form on a round bar. */
+export function isSignCutKind(kind: OperationKind): boolean {
+  return kind === 'chamfer' || kind === 'fluting' || kind === 'inlay'
+}
 
 export function isRotaryOperationKind(kind: OperationKind): boolean {
   return kind === 'rotary_rough' || kind === 'rotary_finish'
@@ -984,6 +992,36 @@ export interface FlatBottomVCarveSettings {
   excludedWallIds?: string[]
   /** Disambiguates the containing pocket for a raised selection. */
   enclosingPocketId?: string
+}
+
+/** Which side of the drawn line a chamfer falls on. `auto` keeps to the solid side of parts and holes. */
+export type ChamferSide = 'auto' | 'inside' | 'outside'
+/** Whether the drawn line is the bottom or the top edge of the slope. */
+export type ChamferLineEdge = 'bottom' | 'top'
+export type FluteRamp = 'start' | 'start_end' | 'full'
+export type FluteRampShape = 'smooth' | 'linear'
+export type InlayPart = 'pocket' | 'plug'
+export type InlayStyle = 'v_carve' | 'straight'
+
+/**
+ * Settings of one inlay, all lengths in project units. Every operation of the
+ * inlay holds the same values apart from `part`, so the plug always matches its
+ * pocket; the store copies an edit to the whole group.
+ */
+export interface InlaySettings {
+  groupId: string
+  part: InlayPart
+  style: InlayStyle
+  /** Depth of the pocket below the surface. */
+  pocketDepth: number
+  /** V-carve: how far the plug sinks into the pocket. Straight: how deep the plug is cut out. */
+  plugDepth: number
+  /** V-carve only: space between the two boards once the plug is seated, for the saw. */
+  surfaceGap: number
+  /** V-carve only: width cleared around the plug. */
+  margin: number
+  /** Straight only: play between plug and pocket, on each side. */
+  fitGap: number
 }
 
 export interface Operation {
@@ -1105,6 +1143,21 @@ export interface Operation {
    *  their full V depth, with rings `stepover` apart in `stepdown` passes.
    *  Missing or false cuts centre lines only, so existing projects are unchanged. */
   clearFlatAreas?: boolean
+  /** Chamfer only: horizontal size of the slope, in project units. */
+  chamferWidth?: number
+  /** Chamfer only: slope angle from vertical in degrees. A V-bit's own angle replaces it. */
+  chamferAngle?: number
+  chamferSide?: ChamferSide
+  chamferLineEdge?: ChamferLineEdge
+  /** Chamfer only: extra sideways offset so the V-bit's flank cuts instead of its point. */
+  chamferOvercut?: number
+  fluteRamp?: FluteRamp
+  /** Fluting only: length of each ramp as a percentage of the longest that fits. */
+  fluteRampPercent?: number
+  fluteRampShape?: FluteRampShape
+  /** Fluting only: starts at the other end of each line. */
+  fluteReverse?: boolean
+  inlay?: InlaySettings
   stockToLeaveRadial: number
   stockToLeaveAxial: number
   finishWalls: boolean

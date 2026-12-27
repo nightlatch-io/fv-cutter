@@ -78,6 +78,9 @@ const ALL_KINDS: OperationKind[] = [
   'finish_surface_cleanup',
   'follow_line',
   'drilling',
+  'chamfer',
+  'fluting',
+  'inlay',
 ]
 
 const ALL_PATTERNS: PocketPattern[] = ['offset', 'parallel', 'waterline', 'constant_scallop', 'seeded_offset']

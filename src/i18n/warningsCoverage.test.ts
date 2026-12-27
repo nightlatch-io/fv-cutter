@@ -110,6 +110,8 @@ const ALL_CODES = [
   'postRotaryAxisMismatch', 'postRotaryInchUnits',
   'postRotarySquareTurnBelowEnvelope', 'postSquareAroundToolpathStale', 'postRotaryTurnWithoutClearance',
   'postArcNoCapability', 'postArcFallbackLinear',
+  'signCutNoShapes', 'signCutTooDeep', 'signCutToolTooSmall', 'chamferSizeInvalid', 'chamferNoRoom',
+  'inlayNeedsTool', 'inlayNeedsVBit', 'inlayDepthInvalid', 'inlayNothingToClear', 'inlayOffStock',
   'replayNoTool', 'bookletNoTool', 'bookletNoToolpath',
   'flatBottomTargetUnavailable', 'flatBottomAmbiguousPocket', 'flatBottomWallDepthInvalid', 'flatBottomWallIncomplete',
   'flatBottomNeedsVBit', 'flatBottomNeedsFlatTool', 'flatBottomClearanceToolDepth', 'flatBottomFloorUnreachable',

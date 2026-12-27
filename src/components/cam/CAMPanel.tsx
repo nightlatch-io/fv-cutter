@@ -22,7 +22,11 @@ import { toolDefaultStepover } from '../../toolPresets'
 import { operationChain } from '../../engine/operations/operationChains'
 import { GeneratedRestRegions } from './GeneratedRestRegions'
 import { verticalOvercutFieldNotice } from './verticalOvercutNotice'
-import { isRotaryOperationKind } from '../../types/project'
+import { DEFAULT_CHAMFER_ANGLE } from '../../engine/toolpaths/signCuts/chamfer'
+import { DEFAULT_FLUTE_RAMP_PERCENT } from '../../engine/toolpaths/signCuts/fluting'
+import { INLAY_V_BIT_STEPOVER } from '../../store/helpers/inlayGroup'
+import type { InlaySettings } from '../../types/project'
+import { isRotaryOperationKind, isSignCutKind } from '../../types/project'
 import { usePlasmaStartPointPick } from './plasmaStartPointPick'
 import { PlasmaOperationFields } from './PlasmaOperationFields'
 
@@ -392,7 +396,7 @@ function resolvedWaterlineAdaptiveSpacing(
 }
 
 function operationSupportsPassSelection(kind: OperationKind): boolean {
-  return !isRotaryOperationKind(kind) && kind !== 'plasma_profile' && kind !== 'follow_line'
+  return !isRotaryOperationKind(kind) && !isSignCutKind(kind) && kind !== 'plasma_profile' && kind !== 'follow_line'
     && kind !== 'v_carve'
     && kind !== 'v_carve_medial'
     && kind !== 'drilling'
@@ -536,6 +540,7 @@ export function CAMPanel({
     duplicateTool,
     addOperation,
     addFlatBottomVCarve,
+    addInlay,
     updateOperation,
     setAllOperationToolpathVisibility,
     setSetupOperationToolpathVisibility,
@@ -801,6 +806,16 @@ export function CAMPanel({
     setSelectedNewOperationKind(null)
   }
 
+  async function handleAddStraightInlay() {
+    const target = operationTargetFromSelection(project, selection, 'inlay')
+    if (!target) return
+    const id = addInlay(target, 'straight', await ensureBundledLibraryLoaded())
+    if (!id) return
+    onSelectedOperationIdChange(id)
+    setShowAddOperationMenu(false)
+    setSelectedNewOperationKind(null)
+  }
+
   async function handleAddOperation(kind: OperationKind, mode: OperationPass | 'pair' = 'rough') {
     const target = operationTargetFromSelection(project, selection, kind)
     if (!target) {
@@ -844,6 +859,10 @@ export function CAMPanel({
   function handleChooseOperationForAdd(kind: OperationDescriptionKind) {
     if (kind === 'flat_bottom_v_carve') {
       void handleAddFlatBottom()
+      return
+    }
+    if (kind === 'straight_inlay') {
+      void handleAddStraightInlay()
       return
     }
     setSelectedNewOperationKind(kind)
@@ -1147,6 +1166,11 @@ export function CAMPanel({
     const flatBottomSettings = operation.flatBottomVCarve
     const flatBottomPocketChoices = flatBottomSettings ? flatBottomEnclosingPockets(project, operation.target) : []
     const flatBottomPass = flatBottomSettings || root?.flatBottomVCarve
+    const updateInlay = (patch: Partial<InlaySettings>) => {
+      if (operation.inlay) updateOperation(operation.id, { inlay: { ...operation.inlay, ...patch } })
+    }
+    // Each cut of an inlay has its job by cutter type: swapping the type would leave the walls or the floor uncut.
+    const inlayToolType = operation.inlay?.style === 'v_carve' && operation.pass === 'finish' ? 'v_bit' : 'flat_endmill'
     const updateFlatBottom = (patch: Partial<FlatBottomVCarveSettings>) => {
       if (flatBottomSettings) updateOperation(operation.id, { flatBottomVCarve: { ...flatBottomSettings, ...patch } })
     }
@@ -1185,6 +1209,170 @@ export function CAMPanel({
               { value: 'finish', label: camT('cam.pass.finish') },
             ]}
             onChange={(value) => updateOperation(operation.id, { pass: value })}
+          />
+        </label>
+      ),
+      chamferWidth: () => (
+        <label className="properties-field">
+          <span>{camT('cam.chamfer.width')}</span>
+          <DraftLengthInput
+            value={operation.chamferWidth ?? 0}
+            units={project.meta.units}
+            min={0.0001}
+            onCommit={(value) => updateOperation(operation.id, { chamferWidth: value })}
+          />
+        </label>
+      ),
+      chamferAngle: () => (
+        <label className="properties-field">
+          <span>{camT('cam.chamfer.angle')}</span>
+          <DraftNumberInput
+            value={operation.chamferAngle ?? DEFAULT_CHAMFER_ANGLE}
+            min={5}
+            max={85}
+            onCommit={(value) => updateOperation(operation.id, { chamferAngle: value })}
+          />
+        </label>
+      ),
+      chamferSide: () => (
+        <label className="properties-field">
+          <span>{camT('cam.chamfer.side')}</span>
+          <Select
+            value={operation.chamferSide ?? 'auto'}
+            options={[
+              { value: 'auto', label: camT('cam.chamfer.sideAuto') },
+              { value: 'inside', label: camT('cam.chamfer.sideInside') },
+              { value: 'outside', label: camT('cam.chamfer.sideOutside') },
+            ]}
+            onChange={(value) => updateOperation(operation.id, { chamferSide: value })}
+          />
+        </label>
+      ),
+      chamferLineEdge: () => (
+        <label className="properties-field">
+          <span>{camT('cam.chamfer.line')}</span>
+          <Select
+            value={operation.chamferLineEdge ?? 'bottom'}
+            options={[
+              { value: 'bottom', label: camT('cam.chamfer.lineBottom') },
+              { value: 'top', label: camT('cam.chamfer.lineTop') },
+            ]}
+            onChange={(value) => updateOperation(operation.id, { chamferLineEdge: value })}
+          />
+        </label>
+      ),
+      chamferOvercut: () => (
+        <label className="properties-field">
+          <span>{camT('cam.chamfer.overcut')}</span>
+          <DraftLengthInput
+            value={operation.chamferOvercut ?? 0}
+            units={project.meta.units}
+            min={0}
+            onCommit={(value) => updateOperation(operation.id, { chamferOvercut: value })}
+          />
+        </label>
+      ),
+      fluteRamp: () => (
+        <label className="properties-field">
+          <span>{camT('cam.flute.ramp')}</span>
+          <Select
+            value={operation.fluteRamp ?? 'start_end'}
+            options={[
+              { value: 'start_end', label: camT('cam.flute.rampStartEnd') },
+              { value: 'start', label: camT('cam.flute.rampStart') },
+              { value: 'full', label: camT('cam.flute.rampFull') },
+            ]}
+            onChange={(value) => updateOperation(operation.id, { fluteRamp: value })}
+          />
+        </label>
+      ),
+      fluteRampPercent: () => (
+        <label className="properties-field">
+          <span>{camT('cam.flute.rampLength')}</span>
+          <DraftNumberInput
+            value={operation.fluteRampPercent ?? DEFAULT_FLUTE_RAMP_PERCENT}
+            min={0}
+            max={100}
+            onCommit={(value) => updateOperation(operation.id, { fluteRampPercent: value })}
+          />
+        </label>
+      ),
+      fluteRampShape: () => (
+        <label className="properties-field">
+          <span>{camT('cam.flute.shape')}</span>
+          <Select
+            value={operation.fluteRampShape ?? 'smooth'}
+            options={[
+              { value: 'smooth', label: camT('cam.flute.shapeSmooth') },
+              { value: 'linear', label: camT('cam.flute.shapeLinear') },
+            ]}
+            onChange={(value) => updateOperation(operation.id, { fluteRampShape: value })}
+          />
+        </label>
+      ),
+      fluteReverse: () => (
+        <label className="properties-check">
+          <input
+            type="checkbox"
+            checked={operation.fluteReverse ?? false}
+            onChange={(event) => updateOperation(operation.id, { fluteReverse: event.target.checked })}
+          />
+          <span>{camT('cam.flute.reverse')}</span>
+        </label>
+      ),
+      inlayPocketDepth: () => (
+        <label className="properties-field">
+          <span>{camT('cam.inlay.pocketDepth')}</span>
+          <DraftLengthInput
+            value={operation.inlay?.pocketDepth ?? 0}
+            units={project.meta.units}
+            min={0.0001}
+            onCommit={(value) => updateInlay({ pocketDepth: value })}
+          />
+          <span className="cam-field-message">{camT('cam.inlay.shared')}</span>
+        </label>
+      ),
+      inlayPlugDepth: () => (
+        <label className="properties-field">
+          <span>{camT(operation.inlay?.style === 'straight' ? 'cam.inlay.plugCutDepth' : 'cam.inlay.plugDepth')}</span>
+          <DraftLengthInput
+            value={operation.inlay?.plugDepth ?? 0}
+            units={project.meta.units}
+            min={0.0001}
+            onCommit={(value) => updateInlay({ plugDepth: value })}
+          />
+        </label>
+      ),
+      inlaySurfaceGap: () => (
+        <label className="properties-field">
+          <span>{camT('cam.inlay.surfaceGap')}</span>
+          <DraftLengthInput
+            value={operation.inlay?.surfaceGap ?? 0}
+            units={project.meta.units}
+            min={0.0001}
+            onCommit={(value) => updateInlay({ surfaceGap: value })}
+          />
+        </label>
+      ),
+      inlayMargin: () => (
+        <label className="properties-field">
+          <span>{camT('cam.inlay.margin')}</span>
+          <DraftLengthInput
+            value={operation.inlay?.margin ?? 0}
+            units={project.meta.units}
+            min={0.0001}
+            onCommit={(value) => updateInlay({ margin: value })}
+          />
+        </label>
+      ),
+      inlayFitGap: () => (
+        <label className="properties-field">
+          <span>{camT('cam.inlay.fitGap')}</span>
+          <DraftLengthInput
+            value={operation.inlay?.fitGap ?? 0}
+            units={project.meta.units}
+            min={0}
+            onCommit={(value) => updateInlay({ fitGap: value })}
           />
         </label>
       ),
@@ -1338,6 +1526,7 @@ export function CAMPanel({
                 && (tool.type !== 'point_roundover' || supportsPointRoundover(project, operation))
                 && (tool.type !== 'tapered_ball_endmill' || supportsTaperedBall(project, operation))
                 && (!flatBottomPass || tool.type === (operation.chainLink?.role === 'required' ? 'v_bit' : 'flat_endmill'))
+                && (!operation.inlay || tool.type === inlayToolType)
                 && (operation.kind !== 'v_carve' && operation.kind !== 'v_carve_medial' || tool.type === 'v_bit'))).map((tool) => ({
                 value: tool.id,
                 label: tool.type === 'plasma' ? tool.name
@@ -1362,7 +1551,9 @@ export function CAMPanel({
                   ...(operation.kind !== 'finish_surface_cleanup'
                     ? { stepdown: toolInProjectUnits.defaultStepdown }
                     : {}),
-                  stepover: toolDefaultStepover(toolInProjectUnits),
+                  stepover: operation.kind === 'inlay' && newTool?.type === 'v_bit'
+                    ? Math.min(toolDefaultStepover(toolInProjectUnits), INLAY_V_BIT_STEPOVER)
+                    : toolDefaultStepover(toolInProjectUnits),
                   rpm: toolInProjectUnits.defaultRpm,
                   ...(isVCarve && toolInProjectUnits.maxCutDepth > 0 ? {
                     maxCarveDepth: toolInProjectUnits.maxCutDepth,

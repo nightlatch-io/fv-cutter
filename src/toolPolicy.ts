@@ -26,6 +26,8 @@ export function isToolCompatibleWithOperation(tool: Pick<Tool, 'type'>, kind: Op
   if (isRotaryOperationKind(kind)) return tool.type === 'ball_endmill' || tool.type === 'flat_endmill'
   if (kind === 'plasma_profile') return tool.type === 'plasma'
   if (tool.type === 'plasma') return false
+  if (kind === 'chamfer') return tool.type === 'v_bit' || tool.type === 'ball_endmill'
+  if (kind === 'inlay') return tool.type === 'v_bit' || tool.type === 'flat_endmill'
   return true
 }
 

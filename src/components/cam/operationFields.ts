@@ -44,7 +44,7 @@ import { TOOL_PRESET_FIELDS, type ToolCuttingSettings, type ToolPresetField } fr
 import { convertToolPresetUnits } from '../../utils/units'
 import type { camEn } from '../../i18n/locales/en/cam'
 import type { Operation, OperationKind, SetupFace, Tool } from '../../types/project'
-import { isRotaryOperationKind, isTrochoidalCarve, isTrochoidalEdgeRoughing, isTrochoidalPocket } from '../../types/project'
+import { isRotaryOperationKind, isSignCutKind, isTrochoidalCarve, isTrochoidalEdgeRoughing, isTrochoidalPocket } from '../../types/project'
 import { canStayDown, clearingControlApplies, type ClearingControl } from '../../engine/toolpaths/clearingControls'
 import { takesPocketPattern, usesTangentLinks } from '../../engine/toolpaths/pocketPatterns'
 import { roughingRingIsTheFinishedWall } from '../../engine/toolpaths/xyLead'
@@ -148,6 +148,11 @@ function leavesStock(operation: Operation): boolean {
     && operation.kind !== 'v_carve'
     && operation.kind !== 'v_carve_medial'
     && operation.kind !== 'drilling'
+    && !isSignCutKind(operation.kind)
+}
+
+function isVCarveInlay(operation: Operation): boolean {
+  return operation.kind === 'inlay' && operation.inlay?.style === 'v_carve'
 }
 
 /**
@@ -233,12 +238,25 @@ export const OPERATION_FIELD_IDS = [
   // What it cuts.
   'target',
   'targetSource',
+  'chamferSide',
+  'chamferLineEdge',
+  'fluteReverse',
   'restMachining',
   'tabs',
   // Tool.
   'tool',
   // Depth.
+  'chamferWidth',
+  'chamferAngle',
+  'inlayPocketDepth',
+  'inlayPlugDepth',
+  'inlaySurfaceGap',
+  'inlayMargin',
+  'inlayFitGap',
   'carveDepth',
+  'fluteRamp',
+  'fluteRampPercent',
+  'fluteRampShape',
   'maxCarveDepth',
   'clearFlatAreas',
   'stepdown',
@@ -260,6 +278,7 @@ export const OPERATION_FIELD_IDS = [
   'engagementMode',
   'rpm',
   // Strategy.
+  'chamferOvercut',
   'pattern',
   'rasterAngle',
   'cutDirection',
@@ -327,7 +346,8 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     id: 'pass',
     group: 'identity',
     // Kinds with a single meaningful pass do not offer the choice.
-    appliesTo: (operation) => operation.kind !== 'v_carve'
+    appliesTo: (operation) => !isSignCutKind(operation.kind)
+      && operation.kind !== 'v_carve'
       && operation.kind !== 'v_carve_medial'
       && operation.kind !== 'drilling'
       && operation.kind !== 'rough_surface'
@@ -338,6 +358,9 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   // ── What it cuts.
   { id: 'target', group: 'target', appliesTo: always },
   { id: 'targetSource', group: 'target', appliesTo: always },
+  { id: 'chamferSide', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
+  { id: 'chamferLineEdge', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
+  { id: 'fluteReverse', group: 'target', appliesTo: (operation) => operation.kind === 'fluting' },
   {
     id: 'restMachining',
     group: 'target',
@@ -354,12 +377,23 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   // ── Tool.
   { id: 'tool', group: 'tool', appliesTo: always },
   // ── Depth.
+  { id: 'chamferWidth', group: 'depth', appliesTo: (operation) => operation.kind === 'chamfer' },
+  // A V-bit cuts its own angle, so the angle is a choice for a ball nose only.
+  { id: 'chamferAngle', group: 'depth', appliesTo: (operation, tool) => operation.kind === 'chamfer' && tool?.type !== 'v_bit' },
+  { id: 'inlayPocketDepth', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' },
+  { id: 'inlayPlugDepth', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' },
+  { id: 'inlaySurfaceGap', group: 'depth', appliesTo: isVCarveInlay },
+  { id: 'inlayMargin', group: 'depth', appliesTo: isVCarveInlay },
+  { id: 'inlayFitGap', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' && !isVCarveInlay(operation) },
   {
     id: 'carveDepth',
     group: 'depth',
     paramRef: 'maxDepth',
-    appliesTo: (operation) => operation.kind === 'follow_line',
+    appliesTo: (operation) => operation.kind === 'follow_line' || operation.kind === 'fluting',
   },
+  { id: 'fluteRamp', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' },
+  { id: 'fluteRampPercent', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' && operation.fluteRamp !== 'full' },
+  { id: 'fluteRampShape', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' },
   {
     id: 'maxCarveDepth',
     group: 'depth',
@@ -417,6 +451,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   { id: 'engagementMode', group: 'feeds', paramRef: 'engagementMode', appliesTo: (operation) => feedReductionApplies(operation, 'engagementMode') },
   { id: 'rpm', group: 'feeds', paramRef: 'rpm', appliesTo: always },
   // ── Strategy — how the cutter covers the material.
+  { id: 'chamferOvercut', group: 'strategy', appliesTo: (operation, tool) => operation.kind === 'chamfer' && tool?.type === 'v_bit' },
   {
     id: 'pattern',
     group: 'strategy',
@@ -444,6 +479,8 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
       || operation.kind === 'rough_surface'
       || operation.kind === 'finish_surface'
       || operation.kind === 'finish_surface_cleanup'
+      || operation.kind === 'chamfer'
+      || operation.kind === 'inlay'
       || isTrochoidalCarve(operation),
   },
   {
@@ -492,6 +529,8 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     paramRef: 'stepover',
     // Waterline finishing spaces its rings adaptively, so a ratio means nothing.
     appliesTo: (operation, tool) => operation.kind !== 'follow_line'
+      && operation.kind !== 'fluting'
+      && !(operation.kind === 'chamfer' && tool?.type === 'v_bit')
       && operation.kind !== 'drilling'
       && (operation.kind !== 'v_carve_medial' || operation.clearFlatAreas === true)
       && operation.kind !== 'edge_route_inside'
@@ -705,7 +744,7 @@ export function operationFieldsForGroup(
 const GROUP_SUMMARY_FIELDS: Partial<Record<OperationFieldGroupId, readonly OperationFieldId[]>> = {
   identity: ['name'],
   tool: ['tool'],
-  depth: ['stepdown', 'carveDepth', 'maxCarveDepth'],
+  depth: ['chamferWidth', 'inlayPocketDepth', 'stepdown', 'carveDepth', 'maxCarveDepth'],
   feeds: ['rpm', 'feed'],
   strategy: ['pattern', 'edgeStrategy', 'carveStrategy', 'rotaryPassDirection'],
   entry: ['entryStrategy'],

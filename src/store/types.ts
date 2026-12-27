@@ -30,6 +30,7 @@ import type {
   FeatureFolder,
   FeatureTreeEntry,
   GridSettings,
+  InlayStyle,
   Operation,
   OperationKind,
   OperationPass,
@@ -540,6 +541,8 @@ export interface ProjectStore {
     libraryTools?: ToolLibraryEntry[],
   ) => string | null
   addFlatBottomVCarve: (target: OperationTarget, libraryTools?: ToolLibraryEntry[]) => string | null
+  /** The pocket and plug operations of an inlay, with a copy of the artwork beside it for the plug. */
+  addInlay: (target: OperationTarget, style: InlayStyle, libraryTools?: ToolLibraryEntry[]) => string | null
   updateOperation: (id: string, patch: Partial<Operation>) => void
   createRestOperation: (operationId: string) => { operationId: string | null; regionIds: string[]; warnings: ToolpathWarning[] }
   applyCamPlan: (plan: CamPlanDraft) => ApplyCamPlanResult

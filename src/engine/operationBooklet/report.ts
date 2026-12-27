@@ -21,7 +21,7 @@ import type { CornerReliefStyle, Operation, OperationKind, OperationPass, Projec
 // it maps structured warnings to localized text here via the i18n layer.
 import { translate } from '../../i18n/store'
 import { toolpathWarningTexts } from '../../i18n/warningText'
-import { defaultRetractOffset, getStockBounds, isTrochoidalCarve, isTrochoidalEdgeRoughing } from '../../types/project'
+import { defaultRetractOffset, getStockBounds, isSignCutKind, isTrochoidalCarve, isTrochoidalEdgeRoughing } from '../../types/project'
 import { convertLength, formatLength } from '../../utils/units'
 import type { Units } from '../../utils/units'
 import type { NormalizedTool, ToolpathResult } from '../toolpaths/types'
@@ -39,6 +39,8 @@ import { rapidMoveSeconds, resolveRapidSpeeds, statesRapidSpeeds } from '../gcod
 import type { RapidSpeeds } from '../gcode/rapidSpeed'
 import { toolpathInSetupFrame } from '../setupFrameProject'
 import { setupFace, setupForOperation, setupFrameForOperation } from '../setupOrientation'
+import { chamferAngle } from '../toolpaths/signCuts/chamfer'
+import { DEFAULT_FLUTE_RAMP_PERCENT } from '../toolpaths/signCuts/fluting'
 import { crossFaceTargetIds } from '../setupTargets'
 import type { OperationBookletInput, OperationBookletReport, OperationBookletRow } from './types'
 
@@ -58,7 +60,20 @@ function operationKindLabel(kind: OperationKind): string {
     case 'finish_surface_cleanup': return translate('booklet.operation.finishSurfaceCleanup')
     case 'follow_line': return translate('booklet.operation.followLine')
     case 'drilling': return translate('booklet.operation.drilling')
+    case 'chamfer': return translate('cam.opLabel.chamfer')
+    case 'fluting': return translate('cam.opLabel.fluting')
+    case 'inlay': return translate('cam.opLabel.inlay')
   }
+}
+
+function fluteRampKey(operation: Operation) {
+  if (operation.fluteRamp === 'full') return 'cam.flute.rampFull' as const
+  return operation.fluteRamp === 'start' ? 'cam.flute.rampStart' as const : 'cam.flute.rampStartEnd' as const
+}
+
+function chamferSideKey(operation: Operation) {
+  if (operation.chamferSide === 'inside') return 'cam.chamfer.sideInside' as const
+  return operation.chamferSide === 'outside' ? 'cam.chamfer.sideOutside' as const : 'cam.chamfer.sideAuto' as const
 }
 
 function operationPassLabel(pass: OperationPass): string {
@@ -95,6 +110,8 @@ function operationSupportsCutDirection(kind: OperationKind): boolean {
     || kind === 'rough_surface'
     || kind === 'finish_surface'
     || kind === 'finish_surface_cleanup'
+    || kind === 'chamfer'
+    || kind === 'inlay'
   )
 }
 
@@ -403,6 +420,37 @@ function stockSizeSummary(project: Project): string {
   return `${lengthWithUnits(width, units)} x ${lengthWithUnits(height, units)} x ${lengthWithUnits(project.stock.thickness, units)}`
 }
 
+function signCutRows(operation: Operation, tool: NormalizedTool | null, units: Units): OperationBookletRow[] {
+  const length = (label: Parameters<typeof translate>[0], value: number) => ({ label: translate(label), value: lengthWithUnits(value, units) })
+  if (operation.kind === 'fluting') {
+    return [
+      length('booklet.label.carveDepth', operation.carveDepth),
+      { label: translate('cam.flute.ramp'), value: translate(fluteRampKey(operation)) },
+      ...(operation.fluteRamp === 'full' ? [] : [{
+        label: translate('cam.flute.rampLength'),
+        value: `${formatNumber(operation.fluteRampPercent ?? DEFAULT_FLUTE_RAMP_PERCENT, 0)}%`,
+      }]),
+    ]
+  }
+  if (operation.kind === 'chamfer') {
+    return [
+      length('cam.chamfer.width', operation.chamferWidth ?? 0),
+      { label: translate('cam.chamfer.angle'), value: `${formatNumber(chamferAngle(operation, tool), 2)} deg` },
+      { label: translate('cam.chamfer.side'), value: translate(chamferSideKey(operation)) },
+      { label: translate('cam.chamfer.line'), value: translate(operation.chamferLineEdge === 'top' ? 'cam.chamfer.lineTop' : 'cam.chamfer.lineBottom') },
+    ]
+  }
+  const { inlay } = operation
+  if (!inlay) return []
+  const { part, style, pocketDepth, plugDepth, surfaceGap, fitGap } = inlay
+  return [
+    { label: translate('cam.inlay.part'), value: translate(part === 'pocket' ? 'cam.inlay.partPocket' : 'cam.inlay.partPlug') },
+    length('cam.inlay.pocketDepth', pocketDepth),
+    length(style === 'v_carve' ? 'cam.inlay.plugDepth' : 'cam.inlay.plugCutDepth', plugDepth),
+    style === 'v_carve' ? length('cam.inlay.surfaceGap', surfaceGap) : length('cam.inlay.fitGap', fitGap),
+  ]
+}
+
 function settingRows(operation: Operation, project: Project, tool: NormalizedTool | null): OperationBookletRow[] {
   const units = project.meta.units
   const rows: OperationBookletRow[] = [
@@ -419,7 +467,7 @@ function settingRows(operation: Operation, project: Project, tool: NormalizedToo
     rows.push({ label: translate('booklet.label.stepover'), value: formatLength(operation.stepover, units, { maximumFractionDigits: 4 }) })
   } else if (operation.kind !== 'follow_line' && operation.kind !== 'drilling') {
     rows.push({ label: translate('booklet.label.stepdown'), value: lengthWithUnits(operation.stepdown, units) })
-    if (!isTrochoidalEdgeRoughing(operation)) {
+    if (!isTrochoidalEdgeRoughing(operation) && operation.kind !== 'fluting' && !(operation.kind === 'chamfer' && tool?.type === 'v_bit')) {
       rows.push({ label: translate('booklet.label.stepover'), value: formatLength(operation.stepover, units, { maximumFractionDigits: 4 }) })
     }
   }
@@ -614,6 +662,8 @@ function settingRows(operation: Operation, project: Project, tool: NormalizedToo
       { label: translate('cam.rotary.chuckSupport'), value: lengthWithUnits(operation.rotaryChuckSupport ?? 0, units) },
       { label: translate('cam.rotary.tailSupport'), value: lengthWithUnits(operation.rotaryTailSupport ?? 0, units) },
     )
+  } else if (isSignCutKind(operation.kind)) {
+    rows.push(...signCutRows(operation, tool, units))
   } else if (operation.kind !== 'follow_line' && operation.kind !== 'drilling') {
     rows.push(
       { label: translate('booklet.label.stockToLeaveRadial'), value: lengthWithUnits(operation.stockToLeaveRadial, units) },

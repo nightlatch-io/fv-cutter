@@ -163,4 +163,6 @@ How the settings turn into motion:
 - **3D finishing** (`FinishMachine`): `_pkpdDoRaster`, `_pkpdRasterAngle`; the stepover is the tool's.
 - `ProjectToolpath` drops the cut onto the 3D model. It has no effect on a sheet without one.
 - A V-carve can save **further passes** as records with a tool and moves, whose only setting is `EditingDialog` = `?`. They belong to the toolpath before them.
+- **Fluting** is taken from the profile flag `_ppdDoFluting`. No sample has it switched on, so this is *unverified*, and the ramp settings are unknown: the cut gets the default ramp and the report says so.
+- **Inlay**: no sample. `_ppdInlayStepDepth` and `_ppdInlayStepWidth` appear in every profile page; their meaning is *unverified*. Not imported.
 - A **chamfer** (`uiChamferDialog`) is followed by a `Profile Outside` of the same name without targets. Not imported.

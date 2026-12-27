@@ -70,6 +70,7 @@ import { generateFinishSurfaceCleanupToolpath } from './finishSurfaceCleanup'
 import { generateFinishSurfaceToolpath } from './finishSurface'
 import { generateFollowLineToolpath } from './carving'
 import { generatePocketToolpath } from './pocket'
+import { mergeToolpathResults } from './multiFeature'
 import { getOperationClearance, modelClearanceTopZ, cutterProfileToolError } from './geometry'
 import { generateRoughSurfaceToolpath } from './roughSurface'
 import { isFollowSurfaceRough } from './roughSurfaceFollow'
@@ -77,6 +78,9 @@ import { stayDownBetweenCuts } from './stayDown'
 import { generateSurfaceCleanToolpath } from './surface'
 import { generateVCarveMedialToolpath } from './vcarveMedial'
 import { generateVCarveToolpath } from './vcarve'
+import { generateChamferToolpath } from './signCuts/chamfer'
+import { generateFlutingToolpath } from './signCuts/fluting'
+import { generateInlayToolpath, inlayCuts } from './signCuts/inlay'
 import type { ToolpathResult } from './types'
 import type { ToolpathWarning } from './warningCodes'
 import type { Operation, Project } from '../../types/project'
@@ -489,6 +493,20 @@ function computeTopDownToolpath(
   restDomain?: LinkedRestDomain,
   clearance?: FlatBottomClearance,
 ): OperationToolpathEnvelope | null {
+  // An end mill's share of an inlay is an ordinary pocket or edge route on the inlay's own shapes.
+  const shares = operation.kind === 'inlay' ? inlayCuts(project, operation) : null
+  if (shares) {
+    const envelopes = shares.cuts.flatMap((share) => computeTopDownToolpath(share.project, share.operation, options) ?? [])
+    const merge = (parts: ToolpathResult[]): ToolpathResult => {
+      const merged = mergeToolpathResults(operation.id, parts)
+      return { ...merged, warnings: [...shares.warnings, ...merged.warnings] }
+    }
+    return {
+      result: merge(envelopes.map(({ result }) => result)),
+      raw: options.trace ? merge(envelopes.map((envelope) => envelope.raw ?? envelope.result)) : null,
+    }
+  }
+
   let raw: ToolpathResult | null = null
 
   // The optimization seam (issue #356): the always-on linear-move merge, with
@@ -540,6 +558,12 @@ function computeTopDownToolpath(
     result = applyClampWarnings(project, optimizeAndCapture(generateFollowLineToolpath(project, operation, materials)), operation)
   } else if (operation.kind === 'drilling') {
     result = applyClampWarnings(project, optimizeAndCapture(generateDrillingToolpath(project, operation)), operation)
+  } else if (operation.kind === 'chamfer') {
+    result = applyClampWarnings(project, optimizeAndCapture(generateChamferToolpath(project, operation)), operation)
+  } else if (operation.kind === 'fluting') {
+    result = applyClampWarnings(project, optimizeAndCapture(generateFlutingToolpath(project, operation)), operation)
+  } else if (operation.kind === 'inlay') {
+    result = applyClampWarnings(project, optimizeAndCapture(generateInlayToolpath(project, operation)), operation)
   }
 
   if (!result) return null

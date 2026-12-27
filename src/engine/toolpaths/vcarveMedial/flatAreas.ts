@@ -43,12 +43,10 @@ export function vcarvePassDepths(maxDepth: number, stepdown: number): number[] {
   return Array.from({ length: count }, (_, index) => (index === count - 1 ? maxDepth : (maxDepth * (index + 1)) / count))
 }
 
-/** The part of the skeleton that still cuts below `minClearance`; earlier passes finished the rest. */
-export function skeletonDeeperThan(graph: MedialGraph, minClearance: number): MedialGraph {
-  if (!(minClearance > 0)) return graph
-  const deep = graph.nodes.map(({ clearance }) => clearance > minClearance)
-  const linked = graph.adjacency.map((neighbors, node) => neighbors.filter((other) => deep[node] || deep[other]))
-  const kept = graph.nodes.map((_, node) => deep[node] || linked[node].length > 0)
+function keepNodes(graph: MedialGraph, wanted: (clearance: number) => boolean): MedialGraph {
+  const chosen = graph.nodes.map(({ clearance }) => wanted(clearance))
+  const linked = graph.adjacency.map((neighbors, node) => neighbors.filter((other) => chosen[node] || chosen[other]))
+  const kept = graph.nodes.map((_, node) => chosen[node] || linked[node].length > 0)
   const nextIndex: number[] = []
   let count = 0
   for (const keep of kept) nextIndex.push(keep ? count++ : -1)
@@ -56,6 +54,16 @@ export function skeletonDeeperThan(graph: MedialGraph, minClearance: number): Me
     nodes: graph.nodes.filter((_, node) => kept[node]),
     adjacency: linked.filter((_, node) => kept[node]).map((neighbors) => neighbors.map((other) => nextIndex[other])),
   }
+}
+
+/** The part of the skeleton that still cuts below `minClearance`; earlier passes finished the rest. */
+export function skeletonDeeperThan(graph: MedialGraph, minClearance: number): MedialGraph {
+  return minClearance > 0 ? keepNodes(graph, (clearance) => clearance > minClearance) : graph
+}
+
+/** The part of the skeleton too narrow for a flat floor `maxClearance` wide on each side. */
+export function skeletonShallowerThan(graph: MedialGraph, maxClearance: number): MedialGraph {
+  return keepNodes(graph, (clearance) => clearance < maxClearance)
 }
 
 function cleanLoop(loop: Point[], tolerance: number): Point[] {

@@ -94,6 +94,9 @@ const AROUND_HIDDEN_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([
   ...SURFACE_KINDS,
   // A plasma cut goes through a flat plate; wrapping it has no meaning.
   'plasma_profile',
+  'chamfer',
+  'fluting',
+  'inlay',
 ])
 
 /** Every kind the panel can author, in catalogue order (the 2D kinds first). */
@@ -106,6 +109,9 @@ const ADD_MENU_KINDS: readonly OperationKind[] = [
   'surface_clean',
   'follow_line',
   'drilling',
+  'chamfer',
+  'fluting',
+  'inlay',
   'rough_surface',
   'finish_surface_cleanup',
   'finish_surface',
@@ -143,6 +149,12 @@ export function operationAddButtonLabel(kind: OperationKind): string {
       return camT('cam.opButton.engrave')
     case 'drilling':
       return camT('cam.opButton.drill')
+    case 'chamfer':
+      return camT('cam.opLabel.chamfer')
+    case 'fluting':
+      return camT('cam.opLabel.fluting')
+    case 'inlay':
+      return camT('cam.opDesc.inlay.title')
   }
 }
 
@@ -232,6 +244,11 @@ export function operationAddEntries(
         selectAllFeatureIds: block.selectionBlocked ? selectAllCompatibleFeatureIds(project, kind) : [],
       }
     })
+  // Both inlay styles take the same shapes; only the cutters differ.
+  const inlayAt = entries.findIndex(({ kind }) => kind === 'inlay')
+  if (inlayAt >= 0) {
+    entries.splice(inlayAt + 1, 0, { ...entries[inlayAt], kind: 'straight_inlay', label: camT('cam.opDesc.straightInlay.title') })
+  }
   if (showsMillingAuthoring(machine)) {
     const target = { source: 'features' as const, featureIds: selection.selectedFeatureIds }
     const valid = flatBottomVCarveAvailable(project, target, machine)

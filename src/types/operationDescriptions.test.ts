@@ -118,7 +118,7 @@ function testKeyPointCountsMatchTheCatalog(): void {
 
 function testDescriptionsNameEveryOfferedOption(): void {
   for (const kind of kinds) {
-    if (kind === 'flat_bottom_v_carve') continue
+    if (kind === 'flat_bottom_v_carve' || kind === 'straight_inlay') continue
     const segment = OPERATION_DESCRIPTION_SEGMENT[kind]
     const description = catalog[`cam.opDesc.${segment}.fullDescription`].toLowerCase()
     const keyPoints = operationDescriptions[kind].keyPoints.map(

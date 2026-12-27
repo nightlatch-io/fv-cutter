@@ -102,7 +102,8 @@ export function OperationAddMenu({
 
   function renderOperationItem(button: OperationAddEntry) {
     const isExpanded = expandedOperationKind === button.kind
-    const nativeKind = button.kind === 'flat_bottom_v_carve' ? null : button.kind
+    const nativeKind = button.kind === 'flat_bottom_v_carve' ? null
+      : button.kind === 'straight_inlay' ? 'inlay' : button.kind
     const description = operationDescriptions[button.kind]
 
     return (

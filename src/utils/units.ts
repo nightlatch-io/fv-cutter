@@ -389,6 +389,18 @@ function convertOperation(operation: Operation, from: Units, to: Units): Operati
     ...(typeof operation.verticalOvercut === 'number' ? { verticalOvercut: convertLength(operation.verticalOvercut, from, to) } : {}),
     ...(operation.rotaryChuckSupport === undefined ? {} : { rotaryChuckSupport: convertLength(operation.rotaryChuckSupport, from, to) }),
     ...(operation.rotaryTailSupport === undefined ? {} : { rotaryTailSupport: convertLength(operation.rotaryTailSupport, from, to) }),
+    ...(operation.chamferWidth === undefined ? {} : { chamferWidth: convertLength(operation.chamferWidth, from, to) }),
+    ...(operation.chamferOvercut === undefined ? {} : { chamferOvercut: convertLength(operation.chamferOvercut, from, to) }),
+    ...(operation.inlay ? {
+      inlay: {
+        ...operation.inlay,
+        pocketDepth: convertLength(operation.inlay.pocketDepth, from, to),
+        plugDepth: convertLength(operation.inlay.plugDepth, from, to),
+        surfaceGap: convertLength(operation.inlay.surfaceGap, from, to),
+        margin: convertLength(operation.inlay.margin, from, to),
+        fitGap: convertLength(operation.inlay.fitGap, from, to),
+      },
+    } : {}),
     stockToLeaveRadial: convertLength(operation.stockToLeaveRadial, from, to),
     stockToLeaveAxial: convertLength(operation.stockToLeaveAxial, from, to),
     trochoidalCutWidth: operation.trochoidalCutWidth === undefined
