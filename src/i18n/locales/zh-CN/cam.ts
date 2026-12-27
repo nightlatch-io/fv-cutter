@@ -512,6 +512,7 @@ export const camZhCN: Record<keyof typeof camEn, string> = {
   'cam.inlay.plugCutDepth': '嵌件切割深度',
   'cam.inlay.surfaceGap': '两板间隙',
   'cam.inlay.margin': '嵌件周围边距',
+  'cam.inlay.drawnBorder': '以最外侧形状作为嵌件边界',
   'cam.inlay.fitGap': '每侧间隙',
   'cam.inlay.shared': '这些尺寸适用于此镶嵌的所有切割。',
   'cam.opDesc.chamfer.title': '倒角',

@@ -1020,6 +1020,8 @@ export interface InlaySettings {
   surfaceGap: number
   /** V-carve only: width cleared around the plug. */
   margin: number
+  /** V-carve only: `drawn` clears up to the outermost shape of the plug's target instead of `margin`. Absent = `margin`. */
+  plugBorder?: 'margin' | 'drawn'
   /** Straight only: play between plug and pocket, on each side. */
   fitGap: number
 }

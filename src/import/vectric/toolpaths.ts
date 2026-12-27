@@ -254,6 +254,12 @@ function text(settings: ReadonlyMap<string, VectricSetting>, key: string): strin
   return typeof value === 'string' ? value : ''
 }
 
+/** The name in the toolpath list, or an empty string. */
+export function toolpathName(settings: ReadonlyMap<string, VectricSetting>): string {
+  const key = [...settings.keys()].find((name) => /^_\w+pdToolpathName$/.test(name)) ?? '_mtpkpdBaseName'
+  return text(settings, key) || text(settings, 'mcBaseToolpathName')
+}
+
 /**
  * A toolpath that lifts between shapes can save each further pass as a record of
  * its own, with a tool and moves but `?` for a dialog and no other setting. It
@@ -287,10 +293,9 @@ export function parseVectricToolpaths(
       if (start < run.end || start >= nextStart || (head && sameTool(tool, head.tool))) continue
       if (!extraTools.some((known) => sameTool(known, tool))) extraTools.push(tool)
     }
-    const nameKey = [...run.settings.keys()].find((key) => /^_\w+pdToolpathName$/.test(key)) ?? 'mcBaseToolpathName'
     const from = head?.end ?? (index > 0 ? runs[index - 1].end : 0)
     return {
-      name: text(run.settings, nameKey) || text(run.settings, 'mcBaseToolpathName') || `Toolpath ${index + 1}`,
+      name: toolpathName(run.settings) || `Toolpath ${index + 1}`,
       type: text(run.settings, 'ToolpathType') || text(run.settings, 'EditingDialog'),
       settings: run.settings,
       tool: head?.tool ?? null,

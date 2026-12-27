@@ -1354,6 +1354,16 @@ export function CAMPanel({
           />
         </label>
       ),
+      inlayPlugBorder: () => (
+        <label className="properties-check">
+          <input
+            type="checkbox"
+            checked={operation.inlay?.plugBorder === 'drawn'}
+            onChange={(event) => updateInlay({ plugBorder: event.target.checked ? 'drawn' : 'margin' })}
+          />
+          <span>{camT('cam.inlay.drawnBorder')}</span>
+        </label>
+      ),
       inlayMargin: () => (
         <label className="properties-field">
           <span>{camT('cam.inlay.margin')}</span>

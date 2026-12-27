@@ -511,6 +511,7 @@ export const camEn = {
   'cam.inlay.plugCutDepth': 'Plug cut depth',
   'cam.inlay.surfaceGap': 'Gap between boards',
   'cam.inlay.margin': 'Border around plug',
+  'cam.inlay.drawnBorder': 'Use the outermost shape as the plug’s border',
   'cam.inlay.fitGap': 'Play on each side',
   'cam.inlay.shared': 'Sizes apply to all cuts of this inlay.',
   'cam.opDesc.chamfer.title': 'Chamfer',

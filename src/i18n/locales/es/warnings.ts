@@ -62,6 +62,7 @@ export const warningsEs: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsTool': 'Una incrustación necesita una fresa plana o una broca en V; una incrustación recta necesita una fresa plana',
   'warnings.inlayNeedsVBit': 'Esta incrustación necesita un corte activado con broca en V que fije el ángulo de la pared',
   'warnings.inlayDepthInvalid': 'Revise las medidas de la incrustación: profundidades, separación y borde deben ser mayores que cero, y el tapón no puede entrar más que la cajera',
+  'warnings.inlayNeedsBorder': 'El borde del tapón debe ser una forma dibujada, pero ninguna forma seleccionada rodea a las demás; seleccione también la forma del borde',
   'warnings.inlayNothingToClear': 'La fresa plana no cabe en ningún punto de esta incrustación; la broca en V lo corta todo',
   'warnings.inlayOffStock': 'Esta pieza de la incrustación queda fuera del material; agrande el material o mueva la forma a una zona libre',
   'warnings.noToolAssigned': 'No se ha asignado ninguna herramienta a esta operación',

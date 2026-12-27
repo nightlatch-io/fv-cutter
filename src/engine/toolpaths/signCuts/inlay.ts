@@ -36,18 +36,23 @@ import ClipperLib from 'clipper-lib'
 import { createDefinitionForFeatureWithId, createFeatureInstance } from '../../../store/helpers/featureDefinitions'
 import { findOperationTool } from '../../../toolPolicy'
 import { getStockBounds, polygonProfile, type InlaySettings, type Operation, type Point, type Project, type SketchFeature, type Tool } from '../../../types/project'
-import { applyContourDirection, checkMaxCutDepthWarning, DEFAULT_CLIPPER_SCALE, fromClipperPath, getOperationSafeZ, normalizeToolForProject, toClipperPath } from '../geometry'
+import { applyContourDirection, checkMaxCutDepthWarning, DEFAULT_CLIPPER_SCALE, fromClipperPath, getOperationClearance, getOperationSafeZ, modelClearanceTopZ, normalizeToolForProject, toClipperPath } from '../geometry'
 import { appendClampBlockedWarnings, clampKeepOutPaths, clampsBlockingArea, differenceClipperPaths } from '../modelProtection'
 import { offsetPaths, pushRapidAndPlunge, retractToSafe } from '../pocket'
 import { splitGuideFragmentsOutside } from '../regionDomain'
+import { pointsBounds } from '../tabs'
 import { regionsForPaths } from '../flatBottomVCarveTarget'
 import type { ClipperPath, NormalizedTool, ToolpathMove, ToolpathPoint, ToolpathResult } from '../types'
 import { clearFlatArea, skeletonDeeperThan, skeletonShallowerThan, vcarvePassDepths } from '../vcarveMedial/flatAreas'
 import { computeMedialAxis } from '../vcarveMedial/medialAxis'
 import { resolveMedialResolution } from '../vcarveMedial/resolution'
 import { emitMedialToolpath } from '../vcarveMedial/toolpath'
+import { convertLength } from '../../../utils/units'
 import type { ToolpathWarning } from '../warningCodes'
-import { coveredArea, refusal, signCutResult, signShapes, SIZE_SLACK } from './signShapes'
+import { coveredArea, refusal, signCutResult, signShapes, SIZE_SLACK, type SignShape } from './signShapes'
+
+/** Far below what a router can hold, but enough to keep the point count of offset outlines down. */
+const OUTLINE_TOLERANCE_MM = 0.002
 
 export function inlaySiblings(project: Project, operation: Operation): Operation[] {
   const groupId = operation.inlay?.groupId
@@ -100,6 +105,15 @@ function offsetArea(project: Project, paths: ClipperPath[], distance: number): C
   return offsetPaths(paths, distance * DEFAULT_CLIPPER_SCALE, project.meta.units, ClipperLib.JoinType.jtRound)
 }
 
+/** The shapes that lie inside another one. */
+function enclosedShapes(shapes: SignShape[]): SignShape[] {
+  const outlines = shapes.map(({ points }) => pointsBounds(points))
+  return shapes.filter((_, index) => outlines.some((outer, other) => {
+    const inner = outlines[index]
+    return other !== index && outer.minX < inner.minX && outer.maxX > inner.maxX && outer.minY < inner.minY && outer.maxY > inner.maxY
+  }))
+}
+
 function planInlay(project: Project, operation: Operation): Planned<Plan> {
   const toolRecord = findOperationTool(project, operation)
   if (!toolRecord) return { warning: { code: 'noToolAssigned' } }
@@ -111,7 +125,7 @@ function planInlay(project: Project, operation: Operation): Planned<Plan> {
   const { style, pocketDepth, plugDepth, surfaceGap, margin, fitGap } = settings
   const valid = pocketDepth > 0 && plugDepth > 0 && (style === 'straight'
     ? fitGap >= 0
-    : plugDepth <= pocketDepth + SIZE_SLACK && surfaceGap > 0 && margin > 0)
+    : plugDepth <= pocketDepth + SIZE_SLACK && surfaceGap > 0 && (margin > 0 || settings.plugBorder === 'drawn'))
   if (!valid) return { warning: { code: 'inlayDepthInvalid' } }
   const shapes = signShapes(project, operation).filter(({ closed }) => closed)
   const area = coveredArea(shapes)
@@ -119,8 +133,11 @@ function planInlay(project: Project, operation: Operation): Planned<Plan> {
   const topZ = Math.max(...shapes.map((shape) => shape.topZ))
   const depth = settings.part === 'pocket' ? pocketDepth : style === 'straight' ? plugDepth : plugDepth + surfaceGap
   if (topZ - depth < -SIZE_SLACK) return { warning: { code: 'signCutTooDeep', params: { depth: depth.toFixed(2) } } }
+  const drawnBorder = settings.part === 'plug' && style === 'v_carve' && settings.plugBorder === 'drawn'
+  const parts = drawnBorder ? enclosedShapes(shapes) : shapes
+  if (parts.length === 0) return { warning: { code: 'inlayNeedsBorder' } }
   const { minX, maxX, minY, maxY } = getStockBounds(project.stock)
-  const offStock = shapes.some(({ points }) => points.some(({ x, y }) => (
+  const offStock = parts.some(({ points }) => points.some(({ x, y }) => (
     x < minX - SIZE_SLACK || x > maxX + SIZE_SLACK || y < minY - SIZE_SLACK || y > maxY + SIZE_SLACK
   )))
   return { value: { settings, tool, topZ, area, notices: offStock ? [{ code: 'inlayOffStock' }] : [] } }
@@ -137,7 +154,8 @@ function planVCarve(project: Project, operation: Operation, { settings, tool, to
   if (depth * slope > bit.radius + SIZE_SLACK) {
     return { warning: { code: 'signCutToolTooSmall', params: { diameter: (2 * depth * slope).toFixed(2) } } }
   }
-  if (!plug) return { value: { opening: area, topZ, outlineDepth, depth, slope } }
+  // With its border drawn, the plug's shapes are already the holes of the area to clear.
+  if (!plug || settings.plugBorder === 'drawn') return { value: { opening: area, topZ, outlineDepth, depth, slope } }
 
   // Round corners at least as wide as the wall, so the V-bit has no corner of the border to carve.
   const border = Math.max(settings.margin, settings.surfaceGap * slope * 1.05)
@@ -156,9 +174,30 @@ function flatFloor(project: Project, { opening, depth, outlineDepth, slope }: VC
   return offsetArea(project, opening, -(depth - outlineDepth) * slope)
 }
 
+/**
+ * Drops points closer together than `tolerance` and slivers thinner than it.
+ * Offsetting back and forth leaves both. A sliver would count as an island,
+ * and the end mill would keep a whole radius away from it.
+ */
+export function tidyArea(area: ClipperPath[], tolerance: number): ClipperPath[] {
+  const distance = tolerance * DEFAULT_CLIPPER_SCALE
+  return area.map((path) => ClipperLib.Clipper.CleanPolygon(path, distance) as ClipperPath).filter((path) => {
+    if (path.length < 3) return false
+    const length = path.reduce((sum, { X, Y }, index) => {
+      const next = path[(index + 1) % path.length]
+      return sum + Math.hypot(next.X - X, next.Y - Y)
+    }, 0)
+    return Math.abs(ClipperLib.Clipper.Area(path)) > (length / 2) * distance
+  })
+}
+
+function outlineTolerance(project: Project): number {
+  return convertLength(OUTLINE_TOLERANCE_MM, 'mm', project.meta.units)
+}
+
 /** The part of an area an end mill can cover. */
 function millable(project: Project, area: ClipperPath[], radius: number): ClipperPath[] {
-  return offsetArea(project, offsetArea(project, area, -radius), radius)
+  return tidyArea(offsetArea(project, offsetArea(project, area, -radius), radius), outlineTolerance(project))
 }
 
 interface CutShape {
@@ -166,10 +205,13 @@ interface CutShape {
   points: Point[]
 }
 
-/** The project reduced to the shapes of one derived cut; models stay for travel heights. */
+/**
+ * The project reduced to the shapes of one derived cut. Models go too: an end
+ * mill would refuse to cut into them, but an inlay is cut before the relief
+ * around it, and the V-bit ignores them as well. Travel still clears them.
+ */
 function projectWithShapes(project: Project, shapes: CutShape[], topZ: number, bottomZ: number): Project {
   const featureDefinitions = { ...project.featureDefinitions }
-  const models = project.features.filter((feature) => featureDefinitions[feature.definitionId]?.operation === 'model')
   const features = shapes.map(({ operation, points }, index) => {
     const feature: SketchFeature = {
       id: `inlay-shape-${index}`,
@@ -183,7 +225,9 @@ function projectWithShapes(project: Project, shapes: CutShape[], topZ: number, b
     featureDefinitions[definitionId] = definition
     return createFeatureInstance(feature, definitionId)
   })
-  return { ...project, featureDefinitions, features: [...models, ...features] }
+  const local = { ...project, featureDefinitions, features }
+  const modelRise = modelClearanceTopZ(project) - modelClearanceTopZ(local)
+  return { ...local, meta: { ...project.meta, operationClearanceZ: getOperationClearance(project) + modelRise } }
 }
 
 function derivedCut(
@@ -274,8 +318,10 @@ function cutWallRings(params: {
 }): ToolpathPoint | null {
   const { project, operation, walls, cleared, stepover, z, safeZ, moves } = params
   let position = params.position
+  const tolerance = outlineTolerance(project)
   const reached = offsetArea(project, cleared, -stepover * 0.05)
-  for (let ring = walls, index = 0; ring.length > 0; ring = offsetArea(project, ring, -stepover), index += 1) {
+  // Each ring starts from the wall: offsetting the last ring again would add points every time.
+  for (let ring = tidyArea(walls, tolerance), index = 0; ring.length > 0; ring = tidyArea(offsetArea(project, walls, -stepover * (index += 1)), tolerance)) {
     const loops = applyContourDirection(ring.map((path) => fromClipperPath(path)), operation.cutDirection ?? 'conventional')
       .filter((points) => points.length >= 3)
       .map((points) => ({ points, closed: true }))
@@ -329,12 +375,15 @@ export function generateInlayToolpath(project: Project, operation: Operation): T
     // Above the outline plane the bit reaches past the outline, because the plug narrows towards its face.
     const walls = offsetArea(project, opening, -(level - outlineDepth) * slope)
     const z = topZ - level
+    // Before the last pass the rings only have to keep up with the bit's slope: at this
+    // spacing the ridges between them reach no higher than the pass before.
+    const spacing = level < depth ? Math.max(stepover, 1.8 * (level - previous) * slope) : stepover
     if (cleared.length > 0) {
-      position = cutWallRings({ project, operation, walls, cleared, stepover, z, safeZ, moves, position })
+      position = cutWallRings({ project, operation, walls, cleared, stepover: spacing, z, safeZ, moves, position })
     } else {
       for (const region of regionsForPaths(walls)) {
         position = clearFlatArea({
-          region, wallInset: 0, stepover, z, safeZ, units: project.meta.units,
+          region, wallInset: 0, stepover: spacing, z, safeZ, units: project.meta.units,
           direction: operation.cutDirection ?? 'conventional', moves, position,
         })
       }
