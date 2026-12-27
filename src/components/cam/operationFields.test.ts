@@ -318,7 +318,7 @@ function testGoldenRenderOrder() {
   assert(
     roughPocket.join(',') === [
       'name', 'description', 'kind', 'pass', 'enabled',
-      'target', 'targetSource', 'restMachining',
+      'target', 'targetSource', 'selectedShapesOnly', 'restMachining',
       'tool',
       'stepdown', 'stockToLeaveRadial', 'stockToLeaveAxial',
       'feed', 'plungeFeed', 'slotFeed', 'engagementMode', 'rpm',
