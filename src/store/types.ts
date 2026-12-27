@@ -140,7 +140,8 @@ export type PendingAddTool =
       session: number
     }
   | { shape: 'slot'; points: Point[]; session: number }
-  | { shape: 'ngon'; anchor: Point | null; sides: number; session: number }
+  /** `star` is the inner corners' distance in percent of the tips'; a plain polygon has none. */
+  | { shape: 'ngon'; anchor: Point | null; sides: number; star?: number; session: number }
   | {
       shape: 'gear'
       anchor: Point | null
@@ -652,6 +653,7 @@ export interface ProjectStore {
   completeTextLayout: () => string[]
   startAddSlotPlacement: () => void
   startAddNgonPlacement: () => void
+  startAddStarPlacement: () => void
   startAddGearPlacement: () => void
   startAddRoundRectPlacement: () => void
   startAddChamferRectPlacement: () => void
@@ -680,6 +682,7 @@ export interface ProjectStore {
   completePendingComposite: () => void
   completePendingOpenComposite: () => void
   setPendingNgonSides: (n: number) => void
+  setPendingStarInner: (percent: number) => void
   setPendingGearParams: (patch: Partial<GearCreationParams>) => void
   setPendingGearRadiusAt: (point: Point) => void
   completePendingGear: () => string[]
@@ -736,6 +739,7 @@ export interface ProjectStore {
   addPolygonFeature: (name: string, points: Point[], depth: number) => void
   addSplineFeature: (name: string, points: Point[], depth: number) => void
   addSlotFeature: (name: string, p1: Point, p2: Point, width: number, depth: number) => void
+  addStarFeature: (name: string, cx: number, cy: number, params: { points: number; size: number; inner: number; rotation: number }, depth: number) => void
   addNgonFeature: (name: string, cx: number, cy: number, sides: number, circumradius: number, firstVertexAngle: number, depth: number) => void
   addGearFeature: (name: string, center: Point, outsideRadius: number, params: GearCreationParams, depth: number) => string[]
   /**
@@ -765,6 +769,8 @@ export interface ProjectStore {
     segment?: { a: Point; b: Point }
     intersection?: ConstraintIntersectionReference
   }) => void
+  /** Applies one drawing-tool edit as one undo step, then selects `selectIds` when given. An unchanged project is no step. */
+  applyDrawingEdit: (edit: (project: Project) => Project, selectIds?: readonly string[]) => void
   commitConstraintDistance: (distance: number) => void
   cancelPendingConstraint: () => void
   deleteConstraint: (featureId: string, constraintId: string) => void

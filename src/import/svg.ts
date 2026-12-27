@@ -1230,14 +1230,23 @@ export function importSvgString(text: string, context: ImportContext): ImportPar
     strokeOpacity: 1,
   }
 
-  const visit = (element: Element, inheritedMatrix: AffineMatrix2D, inheritedPresentation: SvgPresentationContext) => {
+  const visit = (
+    element: Element,
+    inheritedMatrix: AffineMatrix2D,
+    inheritedPresentation: SvgPresentationContext,
+    inheritedLayer: string | null,
+  ) => {
     const nextMatrix = multiplyMatrix(inheritedMatrix, parseTransform(element.getAttribute('transform'), units))
     const tagName = element.tagName.toLowerCase()
     const nextPresentation = resolvePresentationContext(element, inheritedPresentation, units)
 
     if (['svg', 'g'].includes(tagName)) {
+      // Inkscape marks its layers this way, and so does this app's own SVG export.
+      const layer = element.getAttribute('inkscape:groupmode') === 'layer'
+        ? element.getAttribute('inkscape:label') || inheritedLayer
+        : inheritedLayer
       for (const child of Array.from(element.children)) {
-        visit(child, nextMatrix, nextPresentation)
+        visit(child, nextMatrix, nextPresentation, layer)
       }
       return
     }
@@ -1260,7 +1269,7 @@ export function importSvgString(text: string, context: ImportContext): ImportPar
       shapes.push({
         name: entry.name,
         sourceType: 'svg',
-        layerName: null,
+        layerName: inheritedLayer,
         profile: entry.profile,
         hasFill: hasVisiblePaint(nextPresentation.fill, nextPresentation.opacity, nextPresentation.fillOpacity),
         hasStroke: hasVisiblePaint(nextPresentation.stroke, nextPresentation.opacity, nextPresentation.strokeOpacity),
@@ -1268,6 +1277,6 @@ export function importSvgString(text: string, context: ImportContext): ImportPar
     }
   }
 
-  visit(document.documentElement, identityMatrix(), rootPresentation)
+  visit(document.documentElement, identityMatrix(), rootPresentation, null)
   return { shapes, warnings }
 }

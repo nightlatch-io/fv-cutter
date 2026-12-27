@@ -31,6 +31,7 @@ import type { RegisteredCannedShapeGenerator } from '../types'
 import { ellipseCannedShape } from './ellipse'
 import { slotCannedShape } from './slot'
 import { ngonCannedShape } from './ngon'
+import { starCannedShape } from './star'
 import { roundRectCannedShape } from './roundRect'
 import { chamferRectCannedShape } from './chamferRect'
 import { gearCannedShape } from './gear'
@@ -43,6 +44,7 @@ export const BUILT_IN_CANNED_SHAPES: readonly RegisteredCannedShapeGenerator[] =
   ellipseCannedShape,
   slotCannedShape,
   ngonCannedShape,
+  starCannedShape,
   roundRectCannedShape,
   chamferRectCannedShape,
   gearCannedShape,

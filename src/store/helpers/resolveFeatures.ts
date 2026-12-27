@@ -75,6 +75,7 @@ export interface ResolvedSketchFeature {
   textLayout: FeatureInstance['textLayout']
   stl: FeatureDefinition['stl']
   folderId: FeatureInstance['folderId']
+  layerId?: FeatureInstance['layerId']
   /** World-space sketch — profile is the resolved definition profile. */
   sketch: Sketch
   operation: FeatureDefinition['operation']
@@ -262,6 +263,7 @@ export function resolveFeatureRow(
     textLayout: cloneTextLayout(feature.textLayout),
     stl: resolveStlData(definition.stl, transformPoint),
     folderId: feature.folderId,
+    ...(feature.layerId ? { layerId: feature.layerId } : {}),
     sketch,
     operation: definition.operation,
     regionMaskMode: definition.operation === 'region' ? (definition.regionMaskMode ?? 'include') : undefined,
@@ -334,6 +336,7 @@ export function featureInstanceFromResolved(
     z_bottom: feature.z_bottom,
     authoringFace: feature.authoringFace,
     folderId: feature.folderId,
+    ...(feature.layerId ? { layerId: feature.layerId } : {}),
     visible: feature.visible,
     locked: feature.locked,
   }
@@ -397,6 +400,7 @@ export function commitResolvedInstances(
       z_bottom: editedFeature.z_bottom,
       authoringFace: editedFeature.authoringFace,
       folderId: editedFeature.folderId,
+      ...(editedFeature.layerId ? { layerId: editedFeature.layerId } : {}),
       visible: editedFeature.visible,
       locked: editedFeature.locked,
     }]

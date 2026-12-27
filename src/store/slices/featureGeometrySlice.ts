@@ -125,6 +125,7 @@ export function createFeatureGeometrySlice(
       z_bottom: feature.z_bottom,
       authoringFace: feature.authoringFace,
       folderId: feature.folderId,
+      ...(feature.layerId ? { layerId: feature.layerId } : {}),
       visible: feature.visible,
       locked: feature.locked,
     }

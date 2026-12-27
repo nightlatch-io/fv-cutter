@@ -44,6 +44,7 @@ import { rebuildCannedShapeModels } from '../cannedShapes/model'
 import { TURN_CANNED_KIND } from '../cannedShapes/generators/kinds'
 import type { CannedShapeData } from '../types/project'
 import { uniqueName } from './normalize'
+import { layerByName } from '../store/helpers/drawingLayers'
 import { decodeProjectFormat } from '../store/helpers/projectFormat'
 import { translate } from '../i18n/store'
 import type { MachineLoadDiagnostic } from '../machine/diagnostics'
@@ -470,7 +471,17 @@ export function mergeCamjFolders(input: MergeCamjFoldersInput): MergeCamjFolders
     }
   }
 
-  // 6b. Build lightweight instances with remapped IDs and constraints.
+  // 6b. Layers come along with the features on them, joining layers of the same name.
+  let layered = currentProject
+  const layerIdMap = new Map<string, string>()
+  for (const layer of sourceProject.layers ?? []) {
+    if (!importedFeatures.some((feature) => feature.layerId === layer.id)) continue
+    const target = layerByName(layered, layer.name, layer.color)
+    layered = target.project
+    layerIdMap.set(layer.id, target.id)
+  }
+
+  // 6c. Build lightweight instances with remapped IDs and constraints.
   const newFeatures: FeatureInstance[] = []
   for (const feature of importedFeatures) {
     const newId = featureIdMap.get(feature.id)!
@@ -484,8 +495,11 @@ export function mergeCamjFolders(input: MergeCamjFoldersInput): MergeCamjFolders
       const remapped = remapConstraint(constraint, featureIdMap)
       if (remapped) constraints.push(remapped)
     }
+    const { layerId: sourceLayerId, ...unlayered } = feature
+    const layerId = sourceLayerId === undefined ? undefined : layerIdMap.get(sourceLayerId)
     newFeatures.push({
-      ...feature,
+      ...unlayered,
+      ...(layerId ? { layerId } : {}),
       id: newId,
       name: featureName,
       definitionId: newDefinitionId,
@@ -740,6 +754,7 @@ export function mergeCamjFolders(input: MergeCamjFoldersInput): MergeCamjFolders
     modelAssets: { ...currentProject.modelAssets, ...newModelAssets },
     featureDefinitions: mergedDefinitions,
     features: [...currentProject.features, ...newFeatures],
+    ...(layered.layers ? { layers: layered.layers } : {}),
     featureFolders: [...currentProject.featureFolders, ...newFolders],
     featureTree: [...currentProject.featureTree, ...newTreeEntries],
     tools: [...currentProject.tools, ...newTools],

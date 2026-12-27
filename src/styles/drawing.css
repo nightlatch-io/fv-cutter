@@ -1,0 +1,216 @@
+/**
+ * Copyright 2026 Franja (Frank) Povazanj
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Drawing tools (src/components/drawing): layers, guidelines, distort, smooth and the outline checker. */
+
+.canvas-workflow-panel--drawing {
+  width: min(330px, calc(100vw - 24px));
+}
+
+.canvas-workflow-panel--drawing .canvas-workflow-panel__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.canvas-workflow-panel--drawing .canvas-workflow-panel__count-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.drawing-panel__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.drawing-panel__select {
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-input);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.drawing-panel__row .drawing-panel__select {
+  flex: 1;
+}
+
+.drawing-panel__layers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+}
+
+.drawing-panel__layer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.drawing-panel__layer--hidden .drawing-panel__name {
+  opacity: 0.55;
+}
+
+.drawing-panel__color {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: none;
+  padding: 1px;
+  cursor: pointer;
+}
+
+.drawing-panel__name {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-input);
+  color: var(--text);
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.drawing-panel__icon,
+.drawing-panel__count {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 26px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  padding: 0 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.drawing-panel__icon:hover,
+.drawing-panel__count:hover:enabled {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.drawing-panel__icon[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.drawing-panel__issues {
+  display: grid;
+  gap: 2px;
+  max-height: min(260px, 40vh);
+  margin: 0;
+  overflow-y: auto;
+  padding: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  list-style: none;
+}
+
+.drawing-panel__issues button {
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  padding: 5px 6px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drawing-panel__issues button:hover {
+  background: var(--accent-soft);
+}
+
+.drawing-overlay {
+  position: absolute;
+  pointer-events: none;
+}
+
+.drawing-overlay__preview {
+  fill: color-mix(in srgb, var(--toolpath-cut) 18%, transparent);
+  fill-rule: evenodd;
+  stroke: var(--toolpath-cut);
+}
+
+.drawing-overlay__envelope {
+  fill: none;
+  stroke: var(--toolpath-cut);
+  opacity: 0.75;
+}
+
+.drawing-overlay__dot {
+  pointer-events: all;
+  cursor: move;
+  touch-action: none;
+}
+
+.drawing-overlay__reach {
+  fill: transparent;
+  stroke: transparent;
+}
+
+.drawing-overlay__mark {
+  fill: var(--toolpath-cut);
+  stroke: var(--surface-input);
+}
+
+.drawing-overlay__guide-line {
+  stroke: var(--toolpath-direction);
+}
+
+.drawing-overlay__guide text {
+  fill: var(--toolpath-direction);
+  font-weight: 600;
+}
+
+.drawing-overlay__guide--movable {
+  pointer-events: stroke;
+  touch-action: none;
+}
+
+.drawing-overlay__guide--movable.drawing-overlay__guide--x {
+  cursor: ew-resize;
+}
+
+.drawing-overlay__guide--movable.drawing-overlay__guide--y {
+  cursor: ns-resize;
+}
+
+.drawing-overlay__issue {
+  fill: none;
+  stroke: var(--warning-text);
+}
+
+.drawing-overlay__issue--manual {
+  stroke: var(--toolpath-cut);
+}

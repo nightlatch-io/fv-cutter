@@ -44,6 +44,7 @@ import {
 } from '../../cannedShapes/generators/editorForm'
 import { ELLIPSE_EDITOR_REQUEST } from '../../cannedShapes/generators/ellipse'
 import { SLOT_EDITOR_REQUEST } from '../../cannedShapes/generators/slot'
+import { STAR_EDITOR_REQUEST } from '../../cannedShapes/generators/star'
 import { NGON_EDITOR_REQUEST } from '../../cannedShapes/generators/ngon'
 import { ROUND_RECT_EDITOR_REQUEST } from '../../cannedShapes/generators/roundRect'
 import { CHAMFER_RECT_EDITOR_REQUEST } from '../../cannedShapes/generators/chamferRect'
@@ -121,6 +122,7 @@ const EDITOR_REQUESTS: Record<string, CannedShapeEditorRequest> = Object.fromEnt
     ELLIPSE_EDITOR_REQUEST,
     SLOT_EDITOR_REQUEST,
     NGON_EDITOR_REQUEST,
+    STAR_EDITOR_REQUEST,
     ROUND_RECT_EDITOR_REQUEST,
     CHAMFER_RECT_EDITOR_REQUEST,
   ].map((request) => [request.kind, request]),

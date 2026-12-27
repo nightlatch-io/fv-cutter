@@ -50,6 +50,7 @@ import { createPendingAddSlice } from './slices/pendingAddSlice'
 import { createPendingActionsSlice } from './slices/pendingActionsSlice'
 import { createPendingCompletionSlice } from './slices/pendingCompletionSlice'
 import { createFeatureDistributionSlice } from './slices/featureDistributionSlice'
+import { createDrawingSlice } from './slices/drawingSlice'
 import { createNestingSlice } from './slices/nestingSlice'
 import { createTextLayoutSlice } from './slices/textLayoutSlice'
 import { createSelectionSlice, sanitizeSelection } from './slices/selectionSlice'
@@ -305,6 +306,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     createDerivedFeature,
   }),
   ...createFeatureDistributionSlice(set, get),
+  ...createDrawingSlice(set),
   ...createNestingSlice(set),
   ...createTextLayoutSlice(set, get),
   ...createPendingAddSlice(set, get),

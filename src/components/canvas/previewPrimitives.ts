@@ -42,6 +42,7 @@ import {
 import { roundedRectProfile, chamferedRectProfile } from '../../store/helpers/cannedRectProfiles'
 import type { Point, Segment, SketchFeature, SketchProfile } from '../../types/project'
 import { formatLength } from '../../utils/units'
+import { starProfile } from '../../cannedShapes/generators/star'
 import { buildGearProfile, type GearCreationParams } from '../../sketch/gearProfile'
 import {
   drawLineLengthMeasurement,
@@ -65,10 +66,11 @@ export function drawLineFeatureBatch(
   features: SketchFeature[],
   vt: ViewTransform,
   sheet?: AroundWrapWindow | null,
+  stroke: string = canvasColors().featureCutStroke,
 ): void {
   if (features.length === 0) return
   const batchSize = 128
-  ctx.strokeStyle = canvasColors().featureCutStroke
+  ctx.strokeStyle = stroke
   ctx.lineWidth = 1.8
   ctx.setLineDash([])
   for (let start = 0; start < features.length; start += batchSize) {
@@ -157,6 +159,7 @@ export function drawFeature(
   groupSelected: boolean,
   stockThickness?: number,
   sheet?: AroundWrapWindow | null,
+  layerColor?: string,
 ): void {
   const zTop = typeof feature.z_top === 'number' ? feature.z_top : 5
   const zBottom = typeof feature.z_bottom === 'number' ? feature.z_bottom : 0
@@ -190,6 +193,8 @@ export function drawFeature(
   if (construction) {
     stroke = p.featureConstructionStroke
   }
+
+  if (layerColor) stroke = layerColor
 
   if (groupSelected) {
     fill = p.featureGroupFill
@@ -885,11 +890,14 @@ export function drawPendingNgon(
   sides: number,
   vt: ViewTransform,
   units: 'mm' | 'inch',
+  star?: number,
 ): void {
   const circumradius = Math.hypot(cursorPoint.x - anchor.x, cursorPoint.y - anchor.y)
   if (circumradius < 1e-10) return
   const firstVertexAngle = Math.atan2(cursorPoint.y - anchor.y, cursorPoint.x - anchor.x)
-  const profile = ngonProfile(anchor.x, anchor.y, sides, circumradius, firstVertexAngle)
+  const profile = star === undefined
+    ? ngonProfile(anchor.x, anchor.y, sides, circumradius, firstVertexAngle)
+    : starProfile(anchor.x, anchor.y, sides, circumradius, star, firstVertexAngle)
   drawPreviewProfile(ctx, profile, vt, `R = ${formatLength(circumradius, units)}`)
   drawLineLengthMeasurement(ctx, anchor, cursorPoint, vt, units)
 }

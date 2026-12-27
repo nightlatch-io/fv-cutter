@@ -27,6 +27,7 @@ import { warningsZhCN } from './warnings'
 import { languageManagerZhCN } from './languageManager'
 import { themeManagerZhCN } from './themeManager'
 import { bookletZhCN } from './booklet'
+import { drawingZhCN } from './drawing'
 import { printZhCN } from './print'
 import { verifyZhCN } from './verify'
 
@@ -49,6 +50,7 @@ export const zhCN: Record<MessageKey, string> = {
   ...languageManagerZhCN,
   ...themeManagerZhCN,
   ...bookletZhCN,
+  ...drawingZhCN,
   ...printZhCN,
   ...verifyZhCN,
 }

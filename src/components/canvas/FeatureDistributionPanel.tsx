@@ -17,6 +17,7 @@
 import { useMemo } from 'react'
 import type { FeatureDistributionPlan, FeatureDistributionSpec } from '../../sketch/featureDistribution'
 import type { PendingFeatureDistribution } from '../../store/types'
+import { getProfileBounds, type SketchProfile } from '../../types/project'
 import { useI18n } from '../../i18n/i18nContext'
 import { activeSetup, faceAngles, faceOffsets } from '../../store/helpers/activeFace'
 import { useProjectStore } from '../../store/projectStore'
@@ -40,6 +41,13 @@ interface FeatureDistributionPanelProps {
 function inputNumber(event: React.ChangeEvent<HTMLInputElement>): number {
   const value = event.currentTarget.valueAsNumber
   return Number.isFinite(value) ? value : 0
+}
+
+/** Starts from about the spacing the copy count gave, or a tenth of the stock before a path is picked. */
+function defaultPathSpacing(plan: FeatureDistributionPlan, copyCount: number, stock: SketchProfile): number {
+  const bounds = getProfileBounds(stock)
+  const length = plan.guideLength ?? (bounds.maxX - bounds.minX)
+  return Number((length / Math.max(plan.guideLength === undefined ? 10 : copyCount, 1)).toPrecision(2))
 }
 
 export function FeatureDistributionPanel({
@@ -71,6 +79,7 @@ export function FeatureDistributionPanel({
     'radial-center-overlaps-source': t('canvas.featureDistribution.error.centerOverlap'),
     'path-guide-required': t('canvas.featureDistribution.error.guideRequired'),
     'path-guide-empty': t('canvas.featureDistribution.error.guideEmpty'),
+    'invalid-path-spacing': t('canvas.featureDistribution.error.invalidSpacing'),
     'invalid-path-offsets': t('canvas.featureDistribution.error.invalidOffsets'),
   }[plan.code]
   const radialCenterRequired = spec.mode === 'radial' && !pending.radialCenterPicked
@@ -147,7 +156,19 @@ export function FeatureDistributionPanel({
                   />
                 </PickerSelection>
               </div>
-              <NumberField label={t('canvas.featureDistribution.instanceCount')} value={spec.copyCount} integer onChange={(event) => onUpdate({ ...spec, copyCount: inputNumber(event) })} />
+              <label className="canvas-workflow-panel__field">
+                <span>{t('canvas.featureDistribution.placeBy')}</span>
+                <select
+                  value={spec.spacing === undefined ? 'count' : 'spacing'}
+                  onChange={(event) => onUpdate({ ...spec, spacing: event.currentTarget.value === 'spacing' ? defaultPathSpacing(plan, spec.copyCount, stock.profile) : undefined })}
+                >
+                  <option value="count">{t('canvas.featureDistribution.byCount')}</option>
+                  <option value="spacing">{t('canvas.featureDistribution.bySpacing')}</option>
+                </select>
+              </label>
+              {spec.spacing === undefined
+                ? <NumberField label={t('canvas.featureDistribution.instanceCount')} value={spec.copyCount} integer onChange={(event) => onUpdate({ ...spec, copyCount: inputNumber(event) })} />
+                : <NumberField label={t('canvas.featureDistribution.spacing')} value={spec.spacing} onChange={(event) => onUpdate({ ...spec, spacing: inputNumber(event) })} />}
               <NumberField label={t('canvas.featureDistribution.startOffset')} value={spec.startOffset} onChange={(event) => onUpdate({ ...spec, startOffset: inputNumber(event) })} />
               <NumberField label={t('canvas.featureDistribution.endOffset')} value={spec.endOffset} onChange={(event) => onUpdate({ ...spec, endOffset: inputNumber(event) })} />
               <OrientationField value={spec.orientation} onChange={(orientation) => onUpdate({ ...spec, orientation })} />

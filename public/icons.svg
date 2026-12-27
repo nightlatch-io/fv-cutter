@@ -59,6 +59,10 @@
   <symbol id="chamferrect" viewBox="0 0 24 24">
     <path d="M 8 20 L 16 20 L 20 16 L 20 8 L 16 4 L 8 4 L 4 8 L 4 16 L 8 20 Z" />
   </symbol>
+  <symbol id="check-outline" viewBox="0 0 24 24">
+    <path d="M 13 5 H 4 V 20 H 19 V 12" />
+    <path d="M 9 11 L 13 15 L 21 5" />
+  </symbol>
   <symbol id="check" viewBox="0 0 24 24">
     <path d="M 5 12.5 L 10 17.5 L 19 6.5" />
   </symbol>
@@ -158,6 +162,11 @@
     <path d="M 11.5 12 A 2.5 2.5 0 1 0 6.5 12 A 2.5 2.5 0 1 0 11.5 12 Z" />
     <path d="M 17.5 12 A 2.5 2.5 0 1 0 12.5 12 A 2.5 2.5 0 1 0 17.5 12 Z" />
   </symbol>
+  <symbol id="distort" viewBox="0 0 24 24">
+    <path d="M 3 9 C 8 3 16 3 21 9 V 20 C 16 14 8 14 3 20 Z" />
+    <circle cx="3" cy="9" r="1.2" />
+    <circle cx="21" cy="9" r="1.2" />
+  </symbol>
   <symbol id="distribute-horizontal-centers" viewBox="0 0 24 24">
     <path d="M 3 6 L 7 6 L 7 18 L 3 18 L 3 6 Z" />
     <path d="M 10 4 L 14 4 L 14 20 L 10 20 L 10 4 Z" />
@@ -198,6 +207,11 @@
     <path d="M 21 3 L 21 21" />
     <path d="M 6 12 L 9 12" />
     <path d="M 15 12 L 18 12" />
+  </symbol>
+  <symbol id="drawing-tools" viewBox="0 0 24 24">
+    <path d="M 4 20 L 5 15.5 L 16 4.5 L 19.5 8 L 8.5 19 Z" />
+    <path d="M 13.5 7 L 17 10.5" />
+    <path d="M 13 20 H 21" />
   </symbol>
   <symbol id="edge-in" viewBox="0 0 24 24">
     <path d="M 3 3 L 21 3 L 21 21 L 3 21 L 3 3 Z" />
@@ -329,6 +343,11 @@
     <rect x="6.5" y="6.5" width="6" height="6" rx="0.5" />
     <circle cx="15.5" cy="15.5" r="3" />
   </symbol>
+  <symbol id="guidelines" viewBox="0 0 24 24">
+    <path d="M 8 2 V 22" stroke-dasharray="3 2" />
+    <path d="M 2 16 H 22" stroke-dasharray="3 2" />
+    <rect x="11" y="5" width="8" height="8" />
+  </symbol>
   <symbol id="hex" viewBox="0 0 24 24">
     <circle cx="12" cy="12" r="9.75" stroke-dasharray="1.6 1.9" />
     <path d="M 19.6 12 L 15.8 5.418 L 8.2 5.418 L 4.4 12 L 8.2 18.582 L 15.8 18.582 Z" />
@@ -356,6 +375,11 @@
     <ellipse cx="12" cy="12" rx="4" ry="9"/>
     <path d="M3.6 9.2h16.8"/>
     <path d="M3.6 14.8h16.8"/>
+  </symbol>
+  <symbol id="layers" viewBox="0 0 24 24">
+    <path d="M 12 3 L 21 8 L 12 13 L 3 8 Z" />
+    <path d="M 3 12 L 12 17 L 21 12" />
+    <path d="M 3 16 L 12 21 L 21 16" />
   </symbol>
   <symbol id="light" viewBox="0 0 24 24">
     <path d="M9 17C9 14.5 6 13.5 6 9A6 6 0 0 1 18 9C18 13.5 15 14.5 15 17Z" />
@@ -568,6 +592,10 @@
   <symbol id="slot" viewBox="0 0 24 24">
     <path d="M 5 16 L 19 16 A 4 4 0 0 0 19 8 L 5 8 A 4 4 0 0 0 5 16 Z" />
   </symbol>
+  <symbol id="smooth" viewBox="0 0 24 24">
+    <path d="M 2 8 L 5 4 L 8 8 L 11 4 L 14 8 L 17 4 L 20 8" />
+    <path d="M 2 18 C 6 12 10 12 12 16 C 14 20 18 20 22 14" />
+  </symbol>
   <symbol id="snap-all" viewBox="0 0 24 24">
     <path d="M 20 12 C 20 16.418277998646346, 16.418277998646346 20, 12 20 C 7.581722001353653 20, 4.000000000000001 16.41827799864635, 4 12.000000000000002 C 3.9999999999999996 7.581722001353655, 7.5817220013536515 4.000000000000001, 11.999999999999998 4 C 16.418277998646346 4, 20 7.581722001353653, 20 12 Z" />
     <path d="M 8.5 12 L 10.7 14.2 L 15.5 9.399999999999999" />
@@ -625,6 +653,9 @@
     <path d="M 4 18 C 8 18, 8 6, 12 6 C 16 6, 16 18, 20 18" />
     <path d="M 5 18 C 5 18.552284749830793, 4.552284749830793 19, 4 19 C 3.4477152501692068 19, 3 18.552284749830793, 3 18 C 3 17.447715250169207, 3.4477152501692068 17, 4 17 C 4.552284749830793 17, 5 17.447715250169207, 5 18 Z" />
     <path d="M 21 18 C 21 18.552284749830793, 20.552284749830793 19, 20 19 C 19.447715250169207 19, 19 18.552284749830793, 19 18 C 19 17.447715250169207, 19.447715250169207 17, 20 17 C 20.552284749830793 17, 21 17.447715250169207, 21 18 Z" />
+  </symbol>
+  <symbol id="star" viewBox="0 0 24 24">
+    <path d="M 12 2.5 L 14.9 8.9 L 21.8 9.6 L 16.6 14.3 L 18.1 21.1 L 12 17.6 L 5.9 21.1 L 7.4 14.3 L 2.2 9.6 L 9.1 8.9 Z" />
   </symbol>
   <symbol id="stock" viewBox="0 0 24 24">
     <path d="M 12 5 L 21 9.5 L 21 14.5 L 12 19 L 3 14.5 L 3 9.5 Z" />

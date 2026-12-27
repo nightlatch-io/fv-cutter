@@ -22,6 +22,7 @@ import { canvasFr } from './canvas'
 import { dialogsFr } from './dialogs'
 import { featureTreeFr } from './featureTree'
 import { languageManagerFr } from './languageManager'
+import { drawingFr } from './drawing'
 import { printFr } from './print'
 import { verifyFr } from './verify'
 import { shellFr } from './shell'
@@ -44,6 +45,7 @@ export const fr: Record<MessageKey, string> = {
   ...languageManagerFr,
   ...themeManagerFr,
   ...bookletFr,
+  ...drawingFr,
   ...printFr,
   ...verifyFr,
 }

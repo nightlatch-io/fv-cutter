@@ -279,6 +279,10 @@
   font-size: 13px;
 }
 
+.canvas-workflow-panel--feature-distribution .canvas-workflow-panel__field:not(.canvas-workflow-panel__field--orientation) select {
+  min-width: 0;
+}
+
 .canvas-workflow-panel--feature-distribution .canvas-workflow-panel__field--orientation {
   grid-column: 1 / -1;
   grid-template-columns: 105px minmax(180px, 1fr);

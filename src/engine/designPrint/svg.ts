@@ -420,11 +420,16 @@ function featureGroupId(id: string): string {
 
 function buildFeatures(project: Project, ctx: WorldContext, groupPerFeature = false): string[] {
   const parts: string[] = []
+  // On export each drawing layer is one Inkscape layer, in its own color.
+  const layers = groupPerFeature ? project.layers ?? [] : []
+  const layerParts = new Map(layers.map((layer) => [layer.id, [] as string[]]))
 
   for (const feature of resolvedProjectFeatures(project)) {
     if (!feature.visible) continue
 
-    const { stroke, dashed } = featureStroke(feature, ctx.palette)
+    const layer = layers.find((entry) => entry.id === feature.layerId)
+    const { stroke: roleStroke, dashed } = featureStroke(feature, ctx.palette)
+    const stroke = layer && ctx.palette === COLOR_PALETTE ? layer.color : roleStroke
     const construction = feature.operation === 'construction'
     const strokeWidth = fmt(mm(ctx, construction ? STROKE_CONSTRUCTION_MM : STROKE_FEATURE_MM))
     const dashAttr = dashed || construction ? ` stroke-dasharray="${dash(ctx, 2, 1.4)}"` : ''
@@ -455,7 +460,8 @@ function buildFeatures(project: Project, ctx: WorldContext, groupPerFeature = fa
 
     if (featureParts.length === 0) continue
     if (groupPerFeature) {
-      parts.push(
+      const target = (layer && layerParts.get(layer.id)) ?? parts
+      target.push(
         `<g id="${escapeXml(featureGroupId(feature.id))}" data-name="${escapeXml(feature.name)}">` +
           `${featureParts.join('')}</g>`,
       )
@@ -464,6 +470,13 @@ function buildFeatures(project: Project, ctx: WorldContext, groupPerFeature = fa
     }
   }
 
+  for (const layer of layers) {
+    const content = layerParts.get(layer.id) ?? []
+    if (content.length === 0) continue
+    parts.push(
+      `<g id="${escapeXml(featureGroupId(layer.id))}" inkscape:groupmode="layer" inkscape:label="${escapeXml(layer.name)}">${content.join('')}</g>`,
+    )
+  }
   return parts
 }
 
@@ -902,7 +915,8 @@ export function buildDesignSvgExport(project: Project, options: DesignSvgExportO
   // The width/height attributes give the world-unit viewBox its physical
   // size: 1 project unit = 1 mm (or 1 in), independent of any print scale.
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(width * unitMm)}mm" height="${fmt(height * unitMm)}mm"` +
+    `<svg xmlns="http://www.w3.org/2000/svg"${project.layers?.length ? ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"' : ''}` +
+      ` width="${fmt(width * unitMm)}mm" height="${fmt(height * unitMm)}mm"` +
       ` viewBox="${fmt(bounds.minX)} ${fmt(bounds.minY)} ${fmt(width)} ${fmt(height)}">`,
     ...world,
     `</svg>`,

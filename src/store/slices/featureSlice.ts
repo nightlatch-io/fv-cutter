@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { starProfile } from '../../cannedShapes/generators/star'
 import type { StateCreator } from 'zustand'
 import type {
   FeatureDefinition,
@@ -25,6 +26,7 @@ import type {
 } from '../../types/project'
 import { activeFace, aroundSheetAuthoringRefused, featureOperation } from '../helpers/activeFace'
 import type { ProjectStore } from '../types'
+import { layerForNewFeature } from '../helpers/drawingLayers'
 import { nextUniqueGeneratedId } from '../helpers/ids'
 import {
   cloneProject,
@@ -48,7 +50,7 @@ import {
 import { roundedRectProfile, chamferedRectProfile } from '../helpers/cannedRectProfiles'
 import { multiplyMatrix, rotateMatrix, translateMatrix } from '../helpers/instanceTransforms'
 import { addCannedShapeFeature } from '../helpers/cannedShapeCreation'
-import { CHAMFER_RECT_CANNED_KIND, ELLIPSE_CANNED_KIND, NGON_CANNED_KIND, ROUND_RECT_CANNED_KIND, SLOT_CANNED_KIND } from '../../cannedShapes/generators/kinds'
+import { CHAMFER_RECT_CANNED_KIND, ELLIPSE_CANNED_KIND, NGON_CANNED_KIND, STAR_CANNED_KIND, ROUND_RECT_CANNED_KIND, SLOT_CANNED_KIND } from '../../cannedShapes/generators/kinds'
 import { toBlockStock } from '../helpers/stockShape'
 import { uniqueName } from '../../import'
 import { buildShapeFeature } from '../helpers/buildShapeFeature'
@@ -107,6 +109,7 @@ export type FeatureSlice = Pick<
   | 'addSplineFeature'
   | 'addSlotFeature'
   | 'addNgonFeature'
+  | 'addStarFeature'
   | 'addGearFeature'
   | 'addRotaryPattern'
   | 'addRotarySolid'
@@ -615,6 +618,7 @@ export function createFeatureSlice(
         let nextModelAssets = { ...s.project.modelAssets }
         const safeFeature: SketchFeature = {
           ...safeFeatureBase,
+          layerId: layerForNewFeature(s.project, featureForInsert.layerId),
           stl: normalizeImportedModelStorage(safeFeatureBase.id, safeFeatureBase.stl, nextModelAssets),
         }
 
@@ -1316,6 +1320,10 @@ export function createFeatureSlice(
       addCannedShapeFeature(get(), name,
         { kind: NGON_CANNED_KIND, params: { sides, size: circumradius, rotation: (firstVertexAngle * 180) / Math.PI } },
         ngonProfile(cx, cy, sides, circumradius, firstVertexAngle), translateMatrix(cx, cy), depth),
+
+    addStarFeature: (name, cx, cy, params, depth) =>
+      addCannedShapeFeature(get(), name, { kind: STAR_CANNED_KIND, params },
+        starProfile(cx, cy, params.points, params.size, params.inner, (params.rotation * Math.PI) / 180), translateMatrix(cx, cy), depth),
 
     addGearFeature: createAddGearFeatureAction(set, get),
 

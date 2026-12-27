@@ -509,6 +509,9 @@ export function convertProjectUnits(project: Project, toUnits: Units): Project {
         convertNamedDimension(dimension, fromUnits, toUnits),
       ]),
     ),
+    ...(project.guidelines && {
+      guidelines: project.guidelines.map((guide) => ({ ...guide, position: convertLength(guide.position, fromUnits, toUnits) })),
+    }),
     annotations: project.annotations.map((annotation) => convertDimensionAnnotation(annotation, fromUnits, toUnits)),
     featureDefinitions: Object.fromEntries(
       Object.entries(project.featureDefinitions).map(([id, definition]) => [

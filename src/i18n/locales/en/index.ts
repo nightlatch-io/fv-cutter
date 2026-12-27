@@ -26,6 +26,7 @@ import { warningsEn } from './warnings'
 import { languageManagerEn } from './languageManager'
 import { themeManagerEn } from './themeManager'
 import { bookletEn } from './booklet'
+import { drawingEn } from './drawing'
 import { printEn } from './print'
 import { verifyEn } from './verify'
 
@@ -48,6 +49,7 @@ export const en = {
   ...languageManagerEn,
   ...themeManagerEn,
   ...bookletEn,
+  ...drawingEn,
   ...printEn,
   ...verifyEn,
 } as const

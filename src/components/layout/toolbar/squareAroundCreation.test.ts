@@ -177,7 +177,8 @@ async function renderDrawer(creationTarget: CreationTarget): Promise<Rendered> {
       onNgon: noop,
       onGear: noop,
       onRoundRect: noop,
-      onChamferRect: noop,
+      onStar: () => undefined,
+    onChamferRect: noop,
     }),
   )))
   const drawerButton = host.querySelector<HTMLButtonElement>('.toolbar-creation-picker__drawer-btn')
@@ -202,10 +203,10 @@ const TARGET_LABELS: Record<CreationTarget, string> = {
   construction: 'Create construction geometry',
 }
 
-/** The twelve shape rows, in the drawer's own order: six primary, six secondary. */
+/** The shape rows, in the drawer's own order. */
 const SHAPE_NOUNS = [
   'rectangle', 'circle', 'ellipse', 'polygon', 'spline', 'composite', 'text',
-  'slot', 'regular polygon', 'gear', 'rounded rectangle', 'chamfered rectangle',
+  'slot', 'regular polygon', 'gear', 'rounded rectangle', 'chamfered rectangle', 'star',
 ] as const
 
 /** The four rotary entries, in the drawer's own order. */
@@ -227,11 +228,11 @@ function shapeRow(rendered: Rendered, target: CreationTarget, noun: string): HTM
   return drawerButton(rendered, `Add ${target} ${noun}`)
 }
 
-/** The drawer keeps all twelve shapes and all four rotary entries, always. */
+/** The drawer keeps all the shapes and all four rotary entries, always. */
 function assertEveryEntryListed(rendered: Rendered, target: CreationTarget, note: string): void {
   assert(
     rendered.drawer.length === SHAPE_NOUNS.length + ROTARY_LABELS.length,
-    `${note}: the drawer keeps every entry (12 shapes and 4 rotary), got ${rendered.drawer.length}`,
+    `${note}: the drawer keeps every entry (${SHAPE_NOUNS.length} shapes and 4 rotary), got ${rendered.drawer.length}`,
   )
   for (const noun of SHAPE_NOUNS) shapeRow(rendered, target, noun)
   for (const label of ROTARY_LABELS) drawerButton(rendered, label)

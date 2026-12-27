@@ -575,6 +575,7 @@ function CanvasCreationPanelHost() {
     pendingDraftExceedsStock: false,
     setPendingGearParams: () => undefined,
     setPendingNgonSides: () => undefined,
+    setPendingStarInner: () => undefined,
     setPendingRectCorner: () => undefined,
     containerRef: NO_CONTAINER,
     canvasRef: NO_CANVAS,

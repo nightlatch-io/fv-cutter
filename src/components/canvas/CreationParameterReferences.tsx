@@ -26,6 +26,7 @@ type PendingRectCorner = Extract<PendingAddTool, { shape: 'roundrect' | 'chamfer
 interface NgonParameterPanelProps {
   pendingAdd: PendingNgon
   setPendingNgonSides: (sides: number) => void
+  setPendingStarInner: (percent: number) => void
 }
 
 interface RectCornerParameterPanelProps {
@@ -143,37 +144,59 @@ function RectCornerReference({ kind }: { kind: PendingRectCorner['shape'] }) {
   )
 }
 
-export function NgonParameterPanel({ pendingAdd, setPendingNgonSides }: NgonParameterPanelProps) {
+function CommittedNumberInput({ value, commit, normalize, inputMode }: {
+  value: number
+  commit: (value: number) => void
+  normalize: (value: number) => number
+  inputMode: 'numeric' | 'decimal'
+}) {
+  function apply(input: HTMLInputElement) {
+    input.value = commitNumber(input.value, value, commit, normalize)
+  }
+  return (
+    <input
+      className="canvas-workflow-panel__count-input"
+      type="text"
+      inputMode={inputMode}
+      defaultValue={value}
+      onBlur={(event) => apply(event.currentTarget)}
+      onKeyDown={(event) => {
+        stopPanelKey(event)
+        if (event.key === 'Enter') apply(event.currentTarget)
+      }}
+    />
+  )
+}
+
+function StarReference({ points, inner }: { points: number; inner: number }) {
+  const { t } = useI18n()
+  const count = Math.max(3, Math.min(12, points)) * 2
+  const path = Array.from({ length: count }, (_, index) => {
+    const radius = index % 2 === 0 ? 13 : (13 * inner) / 100
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / count
+    return `${(29 + Math.cos(angle) * radius).toFixed(2)} ${(17 + Math.sin(angle) * radius).toFixed(2)}`
+  })
+  return (
+    <CreationReferenceFrame label={t('canvas.param.ref.star')}>
+      <path className="gear-reference__outline" d={`M${path.join('L')}Z`} />
+      <path className="gear-reference__accent" d={`M29 17L${path[1]}`} />
+    </CreationReferenceFrame>
+  )
+}
+
+export function NgonParameterPanel({ pendingAdd, setPendingNgonSides, setPendingStarInner }: NgonParameterPanelProps) {
+  const { sides, star, session } = pendingAdd
+  const reference = star === undefined ? <NgonSidesReference sides={sides} /> : null
   return (
     <div className="canvas-workflow-panel__meta canvas-workflow-panel__parameter-fields">
-      <CreationParameterField labelKey="canvas.param.ngonSides" reference={<NgonSidesReference sides={pendingAdd.sides} />}>
-        <input
-          key={pendingAdd.session}
-          className="canvas-workflow-panel__count-input"
-          type="text"
-          inputMode="numeric"
-          defaultValue={pendingAdd.sides}
-          onBlur={(event) => {
-            event.currentTarget.value = commitNumber(
-              event.currentTarget.value,
-              pendingAdd.sides,
-              setPendingNgonSides,
-              normalizeNgonSides,
-            )
-          }}
-          onKeyDown={(event) => {
-            stopPanelKey(event)
-            if (event.key === 'Enter') {
-              event.currentTarget.value = commitNumber(
-                event.currentTarget.value,
-                pendingAdd.sides,
-                setPendingNgonSides,
-                normalizeNgonSides,
-              )
-            }
-          }}
-        />
+      <CreationParameterField labelKey={star === undefined ? 'canvas.param.ngonSides' : 'canvas.param.starPoints'} reference={reference}>
+        <CommittedNumberInput key={session} value={sides} commit={setPendingNgonSides} normalize={normalizeNgonSides} inputMode="numeric" />
       </CreationParameterField>
+      {star !== undefined && (
+        <CreationParameterField labelKey="canvas.param.starInner" reference={<StarReference points={sides} inner={star} />}>
+          <CommittedNumberInput key={session} value={star} commit={setPendingStarInner} normalize={(value) => Math.max(1, Math.min(100, value))} inputMode="decimal" />
+        </CreationParameterField>
+      )}
     </div>
   )
 }
@@ -247,6 +270,8 @@ export function CannedShapeEditReference({
       )
     case 'ngon':
       return <NgonSidesReference sides={Number(values.sides) || 3} />
+    case 'star':
+      return <StarReference points={Number(values.points) || 5} inner={Number(values.inner) || 50} />
     case 'roundrect':
       return <RectCornerReference kind="roundrect" />
     case 'chamferrect':

@@ -66,6 +66,7 @@ import { useFeatureDistributionWorkflow } from './useFeatureDistributionWorkflow
 import { FeatureDistributionPanel } from './FeatureDistributionPanel'
 import { drawTextLayoutPreview, textLayoutConfigFor } from './textLayoutPreview'
 import { TextLayoutPanel } from './TextLayoutPanel'
+import { DrawingToolHost } from '../drawing/DrawingToolHost'
 import { NestPanelHost } from '../nesting/NestPanel'
 import { useTextLayoutWorkflow } from './useTextLayoutWorkflow'
 import { useCreationWorkflow } from './useCreationWorkflow'
@@ -401,6 +402,7 @@ export const SketchCanvas = forwardRef<SketchCanvasHandle, SketchCanvasProps>(fu
     cancelPendingConstraint,
     updateConstraintValue,
     setPendingNgonSides,
+    setPendingStarInner,
     setPendingGearParams,
     setPendingRectCorner,
     setRectStockDimension,
@@ -1108,6 +1110,8 @@ export const SketchCanvas = forwardRef<SketchCanvasHandle, SketchCanvasProps>(fu
     if (project.origin.visible) drawOriginMarker(ctx, sheet ? sheet.origin : activeOriginInStock(project), vt, canvasPalette)
 
     const batchedLineFeatures: SketchFeature[] = []
+    const layerColors = new Map((project.layers ?? []).map((layer) => [layer.id, layer.color]))
+    const colorOf = (feature: SketchFeature) => (feature.layerId === undefined ? undefined : layerColors.get(feature.layerId))
     // What this pass drew of the Edit-ellipse handles, published for the
     // browser specs below: a selection-with-no-editor must draw none of them,
     // and a handle must be seen rather than inferred from the drag.
@@ -1140,7 +1144,7 @@ export const SketchCanvas = forwardRef<SketchCanvasHandle, SketchCanvasProps>(fu
       if (batchLine) {
         batchedLineFeatures.push(feature)
       } else {
-        drawFeature(ctx, drawableFeature, vt, project.meta.units, project.meta.showFeatureInfo, selected, hovered, editing, groupSelected, project.stock.thickness, sheet)
+        drawFeature(ctx, drawableFeature, vt, project.meta.units, project.meta.showFeatureInfo, selected, hovered, editing, groupSelected, project.stock.thickness, sheet, colorOf(feature))
       }
 
       // The two radius handles, drawn only while the Edit-ellipse panel for this
@@ -1249,7 +1253,9 @@ export const SketchCanvas = forwardRef<SketchCanvasHandle, SketchCanvasProps>(fu
         delete canvas.dataset.ellipseDraft
       }
     }
-    drawLineFeatureBatch(ctx, batchedLineFeatures, vt, sheet)
+    for (const color of new Set(batchedLineFeatures.map(colorOf))) {
+      drawLineFeatureBatch(ctx, batchedLineFeatures.filter((feature) => colorOf(feature) === color), vt, sheet, color)
+    }
     if (project.meta.showFeatureInfo) {
       for (const feature of batchedLineFeatures) {
         drawFeatureInfo(ctx, feature, vt, project.meta.units, project.stock.thickness)
@@ -1512,7 +1518,7 @@ export const SketchCanvas = forwardRef<SketchCanvasHandle, SketchCanvasProps>(fu
       }
     } else if (pendingAdd?.shape === 'ngon') {
       if (pendingAdd.anchor && currentPreviewPoint) {
-        drawPendingNgon(ctx, pendingAdd.anchor, currentPreviewPoint, pendingAdd.sides, vt, project.meta.units)
+        drawPendingNgon(ctx, pendingAdd.anchor, currentPreviewPoint, pendingAdd.sides, vt, project.meta.units, pendingAdd.star)
         drawPendingPoint(ctx, pendingAdd.anchor, vt)
         drawPendingPoint(ctx, currentPreviewPoint, vt, snap.isActiveSnapPoint(currentPreviewPoint))
       } else if (currentPreviewPoint) {
@@ -3238,6 +3244,7 @@ export const SketchCanvas = forwardRef<SketchCanvasHandle, SketchCanvasProps>(fu
         />
       )}
       <PlasmaStartPointPicker canvasRef={canvasRef} project={project} projectKey={projectKey} viewState={viewState} selectedOperationId={selectedOperationId} available={isActive && !pendingAdd && !pendingMove && !pendingTransform && !pendingOffset && !pendingShapeAction && !pendingClipboardPlacement && !pendingFeatureDistribution && !pendingTextLayout && !pendingConstraint && !pendingDimension && !tapeMeasure && selection.mode === 'feature'} />
+      <DrawingToolHost containerRef={containerRef} canvasRef={canvasRef} viewState={viewState} clearTransientCanvasState={clearTransientCanvasState} />
       <NestPanelHost containerRef={containerRef} canvasRef={canvasRef} clearTransientCanvasState={clearTransientCanvasState} />
       {pendingTextLayout && textLayoutConfig && (
         <TextLayoutPanel
@@ -3406,6 +3413,7 @@ export const SketchCanvas = forwardRef<SketchCanvasHandle, SketchCanvasProps>(fu
         pendingDraftExceedsStock={pendingDraftExceedsStock}
         setPendingGearParams={setPendingGearParams}
         setPendingNgonSides={setPendingNgonSides}
+        setPendingStarInner={setPendingStarInner}
         setPendingRectCorner={setPendingRectCorner}
         containerRef={containerRef}
         canvasRef={canvasRef}

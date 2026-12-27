@@ -157,3 +157,6 @@ export const printPalette = Object.freeze({
   pdf,
   snapshot,
 })
+
+/** Colors given to new drawing layers. They are saved in the project and exported, so no theme changes them. */
+export const LAYER_COLORS = ['#e0533d', '#2f86d6', '#3a9d4f', '#c77f12', '#9a57c9', '#14979c', '#d14f8f', '#7d7f86'] as const

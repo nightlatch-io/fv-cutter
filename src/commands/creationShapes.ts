@@ -33,6 +33,7 @@ export const CREATION_SHAPE_OPTIONS = [
   { value: 'gear', icon: 'gear', noun: 'gear', nounKey: 'sketch.shape.gear' as const },
   { value: 'roundrect', icon: 'roundrect', noun: 'rounded rectangle', nounKey: 'sketch.shape.roundedRect' as const },
   { value: 'chamferrect', icon: 'chamferrect', noun: 'chamfered rectangle', nounKey: 'sketch.shape.chamferedRect' as const },
+  { value: 'star', icon: 'star', noun: 'star', nounKey: 'sketch.shape.star' as const },
 ] as const
 
 const CREATION_TARGET_NOUN_KEYS: Record<CreationTarget, MessageKey> = {
@@ -98,14 +99,18 @@ export function useCreationShapeCommands({
     startAddTextPlacement,
     startAddSlotPlacement,
     startAddNgonPlacement,
+    startAddStarPlacement,
     startAddGearPlacement,
     startAddRoundRectPlacement,
     startAddChamferRectPlacement,
     cancelPendingAdd,
   } = useProjectStore()
 
+  // A star is placed as a regular polygon with inner corners.
+  const pendingShape: string | null = pendingAdd?.shape === 'ngon' && pendingAdd.star !== undefined ? 'star' : pendingAdd?.shape ?? null
+
   function togglePlacement(shape: PlacementShape, start: () => void) {
-    if (pendingAdd?.shape === shape) {
+    if (pendingShape === shape) {
       cancelPendingAdd()
       return
     }
@@ -140,6 +145,8 @@ export function useCreationShapeCommands({
       togglePlacement(shape, startAddSlotPlacement)
     } else if (shape === 'ngon') {
       togglePlacement(shape, startAddNgonPlacement)
+    } else if (shape === 'star') {
+      togglePlacement(shape, startAddStarPlacement)
     } else if (shape === 'gear') {
       togglePlacement(shape, startAddGearPlacement)
     } else if (shape === 'roundrect') {
@@ -156,7 +163,7 @@ export function useCreationShapeCommands({
   }
 
   const shapeCommands = CREATION_SHAPE_OPTIONS.map((option): CreationShapeCommand => {
-    const active = pendingAdd?.shape === option.value
+    const active = pendingShape === option.value
     const shapeNoun = t(option.nounKey)
     const targetNoun = t(CREATION_TARGET_NOUN_KEYS[creationTarget])
     return {
@@ -176,7 +183,7 @@ export function useCreationShapeCommands({
   return {
     creationTarget,
     setCreationTarget,
-    pendingShape: pendingAdd?.shape ?? null,
+    pendingShape,
     shapeCommands,
     availableShapeCommands: shapeCommands.filter((command) => command.enabled),
     activateShape,

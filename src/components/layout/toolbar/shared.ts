@@ -49,6 +49,7 @@ const CREATION_SHAPE_OPTIONS = [
   { value: 'gear', icon: 'gear', noun: 'gear', nounKey: 'sketch.shape.gear' as const, tier: 'secondary' },
   { value: 'roundrect', icon: 'roundrect', noun: 'rounded rectangle', nounKey: 'sketch.shape.roundedRect' as const, tier: 'secondary' },
   { value: 'chamferrect', icon: 'chamferrect', noun: 'chamfered rectangle', nounKey: 'sketch.shape.chamferedRect' as const, tier: 'secondary' },
+  { value: 'star', icon: 'star', noun: 'star', nounKey: 'sketch.shape.star' as const, tier: 'secondary' },
 ] as const
 
 type CreationShape = typeof CREATION_SHAPE_OPTIONS[number]['value']
