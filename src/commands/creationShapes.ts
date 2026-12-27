@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import type { Point } from '../types/project'
+import { faceBoxAnchor } from '../store/helpers/activeFace'
 import { useI18n } from '../i18n/i18nContext'
 import type { MessageKey } from '../i18n/locales/en'
 import { useProjectStore } from '../store/projectStore'
@@ -83,7 +85,7 @@ export function useCreationShapeCommands({
   shapeCommands: CreationShapeCommand[]
   availableShapeCommands: CreationShapeCommand[]
   activateShape: (shape: CreationShape) => void
-  confirmTextTool: (config: TextToolConfig) => void
+  confirmTextTool: (config: TextToolConfig, placeAt?: Point) => void
 } {
   const { t } = useI18n()
   const {
@@ -97,6 +99,7 @@ export function useCreationShapeCommands({
     startAddSplinePlacement,
     startAddCompositePlacement,
     startAddTextPlacement,
+    placePendingTextAt,
     startAddSlotPlacement,
     startAddNgonPlacement,
     startAddStarPlacement,
@@ -158,8 +161,12 @@ export function useCreationShapeCommands({
     }
   }
 
-  function confirmTextTool(config: TextToolConfig) {
+  function confirmTextTool(config: TextToolConfig, placeAt?: Point) {
     startAddTextPlacement(config)
+    if (placeAt && config.boxSize) {
+      placePendingTextAt(faceBoxAnchor(useProjectStore.getState().project, placeAt, config.boxSize))
+      cancelPendingAdd()
+    }
   }
 
   const shapeCommands = CREATION_SHAPE_OPTIONS.map((option): CreationShapeCommand => {

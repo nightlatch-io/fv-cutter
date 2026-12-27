@@ -25,7 +25,8 @@
 import { useProjectStore } from '../../store/projectStore'
 import { useTextEditRequestStore } from '../../store/textEditRequestStore'
 import { resolveFeatureInstance } from '../../store/helpers/resolveFeatures'
-import { textLetterHeight } from '../../text'
+import { textFrameSize, textLetterHeight } from '../../text'
+import { textBlockFields } from '../../text/textSettings'
 import { TextToolDialog } from './TextToolDialog'
 
 export function TextEditDialogHost() {
@@ -50,7 +51,10 @@ export function TextEditDialogHost() {
         size: text.size,
         operation: feature.operation,
         stencil: text.stencil ?? null,
+        ...textBlockFields(text),
+        boxSize: textFrameSize(feature),
       }}
+      curved={!!feature.textLayout}
       letterHeight={textLetterHeight(feature)}
       onClose={clearTextEdit}
       onConfirm={(config) => {
@@ -61,6 +65,7 @@ export function TextEditDialogHost() {
             fontId: config.fontId,
             size: config.size,
             ...(config.stencil ? { stencil: config.stencil } : {}),
+            ...textBlockFields(config),
           },
           operation: config.operation,
         })

@@ -20,6 +20,7 @@ import {
   getTextFrameProfile,
   type TextToolConfig,
 } from '../../text'
+import { textBlockFields } from '../../text/textSettings'
 import type { TextFeatureData } from '../../types/project'
 import type { Point, Project, SketchFeature, Clamp, Tab, FeatureFolder, FeatureOperation } from '../../types/project'
 import { nextUniqueGeneratedId } from './ids'
@@ -85,6 +86,7 @@ export function createTextFeatureAt(project: Project, config: TextToolConfig, an
     fontId: config.fontId,
     size: config.size,
     ...(config.stencil ? { stencil: { ...config.stencil } } : {}),
+    ...textBlockFields(config),
   }
 
   const op: FeatureOperation = isFirstMachiningFeature ? 'add' : config.operation

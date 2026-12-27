@@ -14,14 +14,21 @@
  * limitations under the License.
  */
 
-import { useEffect, useState } from 'react'
-import type { FeatureOperation, TextFontStyle } from '../../types/project'
+import { useEffect, useMemo, useState } from 'react'
+import type { FeatureOperation, Point, TextAlign, TextBoxSettings, TextFontId, TextFontStyle } from '../../types/project'
 import { useRestoreCanvasFocus } from '../../utils/useRestoreCanvasFocus'
 import {
   defaultFontIdForStyle, defaultStencilBridgeWidth, defaultTextToolConfig, getTextFontOptions, stencilApplies,
   type TextToolConfig,
 } from '../../text'
+import { storedUserFont, type UserFont } from '../../text/fontFile'
+import {
+  DEFAULT_TEXT_LINES, LETTER_SPACING_RANGE, LINE_SPACING_RANGE, normalizeTextString, textBlockKey,
+} from '../../text/textSettings'
+import { useFontLibraryStore } from '../../store/fontLibraryStore'
 import { useProjectStore } from '../../store/projectStore'
+import { TextPreview } from './TextPreview'
+import { selectedShapeBounds } from './selectedShapeBounds'
 import { Select } from '../Select'
 import { formHasChanges } from '../common/formDraft'
 import { dialogsEn } from '../../i18n/locales/en/dialogs'
@@ -30,7 +37,8 @@ import { useI18n } from '../../i18n/i18nContext'
 
 interface TextToolDialogProps {
   onClose: () => void
-  onConfirm: (config: TextToolConfig) => void
+  /** `placeAt` is the top left corner when the run fills a selected shape, so nobody has to click. */
+  onConfirm: (config: TextToolConfig, placeAt?: Point) => void
   /**
    * Current values when Properties reopens the dialog to edit an existing run
    * (issue #1112). Absent for creation, which starts from the defaults.
@@ -39,14 +47,20 @@ interface TextToolDialogProps {
   mode?: 'create' | 'edit'
   /** Height an existing run's letters are drawn at, which its frame can scale away from `initial.size`. */
   letterHeight?: number
+  /** The run follows a curve, which a text box cannot. */
+  curved?: boolean
 }
 
-/** The text a save stores: one line, with no surrounding whitespace. */
-function normalisedText(raw: string): string {
-  return raw.replace(/\s*\n+\s*/g, ' ').trim()
+/** What sets the size of the letters: their own height, or a box they fill. */
+type TextFit = 'height' | 'box' | 'shape'
+
+const USER_FONT = 'user:'
+
+function inRange(value: number, { min, max }: { min: number; max: number }): boolean {
+  return Number.isFinite(value) && value >= min && value <= max
 }
 
-export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', letterHeight }: TextToolDialogProps) {
+export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', letterHeight, curved = false }: TextToolDialogProps) {
   useRestoreCanvasFocus()
   const units = useProjectStore((state) => state.project.meta.units)
   const defaults = initial ?? defaultTextToolConfig(units)
@@ -59,9 +73,26 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
   // Null until typed, so the suggested width follows the height being entered.
   const [bridgeWidth, setBridgeWidth] = useState(defaults.stencil ? String(defaults.stencil.bridgeWidth) : null)
   const [bridgesPerCounter, setBridgesPerCounter] = useState<1 | 2>(defaults.stencil?.bridgesPerCounter ?? 2)
-  const fontOptions = getTextFontOptions(style)
   const { t } = useI18n()
   const isEdit = mode === 'edit'
+
+  const [userFont, setUserFont] = useState<UserFont | null>(() => (
+    defaults.font ? storedUserFont(defaults.font, defaults.style) : null
+  ))
+  const [fontProblem, setFontProblem] = useState<string | null>(null)
+  const { added, installed, load: loadFonts, addFiles, remove: removeFont, open: openFont } = useFontLibraryStore()
+
+  const [spacing, setSpacing] = useState(String(defaults.letterSpacing ?? 0))
+  const [align, setAlign] = useState<TextAlign>(defaults.lines?.align ?? DEFAULT_TEXT_LINES.align)
+  const [lineSpacing, setLineSpacing] = useState(String(defaults.lines?.spacing ?? DEFAULT_TEXT_LINES.spacing))
+
+  // The shape selected when the dialog opened: a plaque the text can fill.
+  const [shape] = useState(() => (isEdit ? null : selectedShapeBounds(useProjectStore.getState())))
+  const [fit, setFit] = useState<TextFit>(defaults.box ? 'box' : 'height')
+  const [boxWidth, setBoxWidth] = useState(String(shape?.width ?? (units === 'inch' ? 4 : 100)))
+  const [boxHeight, setBoxHeight] = useState(String(shape?.height ?? (units === 'inch' ? 2 : 50)))
+  const [margin, setMargin] = useState(String(defaults.box?.margin ?? (units === 'inch' ? 0.2 : 5)))
+  const [verticalAlign, setVerticalAlign] = useState<TextBoxSettings['verticalAlign']>(defaults.box?.verticalAlign ?? 'middle')
 
   // What this save would store, compared with the run the dialog opened on
   // (issue #1112 F4). Reopening an existing run and applying without an edit
@@ -74,7 +105,9 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
   const suggestedWidth = defaultStencilBridgeWidth(drawnHeight > 0 ? drawnHeight : defaults.size)
   const bridgeWidthText = bridgeWidth ?? String(suggestedWidth)
   const parsedBridgeWidth = Number(bridgeWidthText)
-  const bridgeWidthValid = parsedBridgeWidth > 0 && parsedBridgeWidth < drawnHeight / 4
+  // A new box only finds its letter height once placed, so there is no limit to check yet.
+  const bridgeWidthValid = parsedBridgeWidth > 0
+    && (parsedBridgeWidth < drawnHeight / 4 || (fit !== 'height' && letterHeight === undefined))
   const showStencil = stencilApplies({ style, operation })
   // Hidden settings are kept for when the run is switched back, so only a width
   // the user can see may block the form.
@@ -84,9 +117,45 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
       bridgesPerCounter,
     }
     : null
-  const valid = text.trim() !== '' && Number.isFinite(parsedSize) && parsedSize > 0
+  const hasBox = fit !== 'height'
+  const hasLines = hasBox || normalizeTextString(text, true).includes('\n')
+  const boxSize = fit === 'shape' && shape
+    ? { width: shape.width, height: shape.height }
+    : isEdit ? defaults.boxSize ?? null : { width: Number(boxWidth), height: Number(boxHeight) }
+  const spacingValid = inRange(Number(spacing), LETTER_SPACING_RANGE)
+  const lineSpacingValid = inRange(Number(lineSpacing), LINE_SPACING_RANGE)
+  const marginValid = margin.trim() !== '' && Number(margin) >= 0
+  const boxValid = !!boxSize && boxSize.width > 0 && boxSize.height > 0
+  const textValue = normalizeTextString(text, hasLines)
+  const font = useMemo(() => userFont?.dataFor(textValue) ?? null, [userFont, textValue])
+  const missingLetters = userFont
+    ? [...new Set(textValue.replace(/\s/g, ''))].filter((char) => !userFont.has(char))
+    : []
+  // Leaving a box, a run needs a height again; otherwise a placed run's frame sets its size.
+  const asksHeight = !hasBox && (!isEdit || !!defaults.box)
+  const valid = textValue !== '' && parsedSize > 0 && Number.isFinite(parsedSize)
     && (!stencilOn || !showStencil || bridgeWidthValid)
-  const draft = { text: normalisedText(text), style, fontId, size: parsedSize, operation, stencil }
+    && spacingValid && (!hasLines || lineSpacingValid) && (!hasBox || (marginValid && boxValid))
+    && (!userFont || !!font)
+  const block = {
+    font,
+    letterSpacing: Number(spacing) || undefined,
+    lines: hasLines ? { align, spacing: Number(lineSpacing) } : null,
+    box: hasBox ? { margin: Number(margin), verticalAlign } : null,
+  }
+  const config: TextToolConfig = {
+    text: textValue,
+    style,
+    fontId,
+    size: parsedSize,
+    operation,
+    stencil,
+    ...block,
+    ...(hasBox ? { boxSize } : {}),
+  }
+  const draft = {
+    text: textValue, style, fontId, size: parsedSize, operation, stencil, block: textBlockKey(block),
+  }
   const saved = {
     text: defaults.text,
     style: defaults.style,
@@ -94,6 +163,7 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
     size: defaults.size,
     operation: defaults.operation,
     stencil: defaults.stencil ?? null,
+    block: textBlockKey(defaults),
   }
   const canApply = valid && (!isEdit || formHasChanges(saved, draft))
 
@@ -101,16 +171,69 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
     return t(key, params)
   }
 
-  // `fontOptions` derives only from `style`, so the current font can only become
-  // invalid when the style changes. Fall back to that style's default during
-  // render — the React-recommended alternative to a setState-in-effect reset.
-  const [prevStyle, setPrevStyle] = useState(style)
-  if (style !== prevStyle) {
-    setPrevStyle(style)
-    if (!fontOptions.some((font) => font.id === fontId)) {
-      setFontId(defaultFontIdForStyle(style))
-    }
+  const fontOptions = [
+    ...added.filter((entry) => entry.font.style === style)
+      .map((entry) => ({ value: USER_FONT + entry.font.id, label: entry.font.name, group: td('dialogs.textTool.fontGroup.added') })),
+    ...getTextFontOptions(style)
+      .map((option) => ({ value: option.id as string, label: option.label, group: td('dialogs.textTool.fontGroup.builtIn') })),
+    // Whether an installed font is single-line shows only once it is opened, and hardly any is.
+    ...(style === 'outline' ? installed : [])
+      .map((entry) => ({ value: USER_FONT + entry.id, label: entry.name, group: td('dialogs.textTool.fontGroup.installed') })),
+  ]
+  const fontValue = userFont ? USER_FONT + userFont.id : fontId
+  if (userFont && !fontOptions.some((option) => option.value === fontValue)) {
+    // A project from another computer: the run still holds its letters.
+    fontOptions.unshift({ value: fontValue, label: userFont.name, group: td('dialogs.textTool.fontGroup.project') })
   }
+
+  function chooseStyle(next: TextFontStyle) {
+    if (next === style) return
+    setStyle(next)
+    setUserFont(null)
+    setFontId(defaultFontIdForStyle(next))
+    setFontProblem(null)
+  }
+
+  function applyFont(next: UserFont) {
+    setUserFont(next)
+    setStyle(next.style)
+    setFontId(defaultFontIdForStyle(next.style))
+    setFontProblem(null)
+  }
+
+  async function chooseFont(value: string) {
+    if (!value.startsWith(USER_FONT)) {
+      setUserFont(null)
+      setFontId(value as TextFontId)
+      setFontProblem(null)
+      return
+    }
+    const id = value.slice(USER_FONT.length)
+    if (id === userFont?.id) return
+    const opened = await openFont(id)
+    if (opened) applyFont(opened)
+    else setFontProblem(td('dialogs.textTool.fontUnreadable', { name: fontOptions.find((option) => option.value === value)?.label ?? id }))
+  }
+
+  async function addFonts() {
+    const { fonts, failed } = await addFiles()
+    if (fonts.length > 0) applyFont(fonts[0])
+    if (failed.length > 0) setFontProblem(td('dialogs.textTool.fontUnreadable', { name: failed.join(', ') }))
+  }
+
+  // A run stores only the letters it uses. When this computer has the font, use
+  // that instead, so new letters can be typed.
+  const storedFontId = defaults.font?.id
+  useEffect(() => {
+    let current = true
+    void loadFonts()
+    if (storedFontId !== undefined) {
+      void openFont(storedFontId).then((opened) => {
+        if (current && opened) setUserFont((shown) => (shown?.id === opened.id ? opened : shown))
+      })
+    }
+    return () => { current = false }
+  }, [loadFonts, openFont, storedFontId])
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -125,20 +248,12 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
 
   function handleCreate() {
     if (!canApply) return
-    onConfirm({
-      text: normalisedText(text),
-      style,
-      fontId,
-      size: parsedSize,
-      operation,
-      stencil,
-    })
+    onConfirm(config, fit === 'shape' && shape ? { x: shape.minX, y: shape.minY } : undefined)
   }
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      {/* With the bridge settings the form can outgrow the window, so it scrolls. */}
-      <div className={`dialog dialog--import ${showStencil ? '' : 'dialog--no-clip'}`} onClick={(event) => event.stopPropagation()}>
+      <div className={"dialog dialog--text"} onClick={(event) => event.stopPropagation()}>
         <div className="dialog-header">
           <h2 className="dialog-title">{td(isEdit ? 'dialogs.textTool.editTitle' : 'dialogs.textTool.title')}</h2>
           <button className="dialog-close" onClick={onClose} aria-label={td('dialogs.common.close')} type="button">
@@ -148,14 +263,14 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
           </button>
         </div>
 
-        <div className="dialog-body dialog-body--import">
+        <div className="dialog-body dialog-body--text">
           <div className="dialog-section">
             <div className="dialog-section-group">
               <label className="dialog-section-title" htmlFor="text-tool-value">{td('dialogs.textTool.text')}</label>
               <div className="properties-field">
                 <textarea
                   id="text-tool-value"
-                  rows={2}
+                  rows={3}
                   value={text}
                   onChange={(event) => setText(event.target.value)}
                   spellCheck={false}
@@ -172,7 +287,7 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
                     { value: 'skeleton' as TextFontStyle, label: td('dialogs.textTool.style.skeleton') },
                     { value: 'outline' as TextFontStyle, label: td('dialogs.textTool.style.outline') },
                   ]}
-                  onChange={(v) => setStyle(v)}
+                  onChange={chooseStyle}
                 />
               </div>
             </div>
@@ -180,16 +295,40 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
               <label className="dialog-section-title">{td('dialogs.textTool.font')}</label>
               <div className="properties-field">
                 <Select
-                  value={fontId}
-                  options={fontOptions.map((font) => ({ value: font.id, label: font.label }))}
-                  onChange={(v) => setFontId(v as typeof fontId)}
+                  value={fontValue}
+                  options={fontOptions}
+                  searchLabel={td('dialogs.textTool.fontSearch')}
+                  onChange={(value) => { void chooseFont(value) }}
                 />
               </div>
+              <div className="text-dialog__font-actions">
+                <button className="feat-btn" type="button" onClick={() => { void addFonts() }}>
+                  {td('dialogs.textTool.addFont')}
+                </button>
+                {userFont && added.some((entry) => entry.font.id === userFont.id) ? (
+                  <button
+                    className="feat-btn"
+                    type="button"
+                    onClick={() => {
+                      void removeFont(userFont.id)
+                      setUserFont(null)
+                    }}
+                  >
+                    {td('dialogs.textTool.removeFont')}
+                  </button>
+                ) : null}
+              </div>
+              {fontProblem ? <div className="cam-field-message" role="alert">{fontProblem}</div> : null}
+              {missingLetters.length > 0 ? (
+                <div className="cam-field-message" role="alert">
+                  {td('dialogs.textTool.missingLetters', { letters: missingLetters.join(' ') })}
+                </div>
+              ) : null}
             </div>
             {/* A placed run's frame sets its size, so a height typed here would
                 not change what is drawn. Edit keeps the run's size and Resize on
                 the instance changes it (issue #1325). */}
-            {isEdit ? null : (
+            {!asksHeight ? null : (
             <div className="dialog-section-group">
               <label className="dialog-section-title" htmlFor="text-tool-size">{td('dialogs.textTool.height')}</label>
               <div className="properties-field">
@@ -262,9 +401,107 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
                 </div>
               </>
             ) : null}
-            <div className="cam-field-message">
-              {td('dialogs.textTool.helpText')}
+          </div>
+
+          <div className="dialog-section">
+            <TextPreview config={valid ? config : null} label={td('dialogs.textTool.preview')} />
+            <div className="text-dialog__pair">
+              <NumberField
+                id="text-tool-spacing"
+                label={td('dialogs.textTool.letterSpacing')}
+                value={spacing}
+                valid={spacingValid}
+                onChange={setSpacing}
+              />
+              {hasLines ? (
+                <NumberField
+                  id="text-tool-line-spacing"
+                  label={td('dialogs.textTool.lineSpacing')}
+                  value={lineSpacing}
+                  valid={lineSpacingValid}
+                  onChange={setLineSpacing}
+                />
+              ) : null}
             </div>
+            {curved ? null : (
+              <div className="dialog-section-group">
+                <label className="dialog-section-title">{td('dialogs.textTool.fit')}</label>
+                <div className="properties-field">
+                  <Select
+                    value={fit}
+                    options={[
+                      { value: 'height' as TextFit, label: td('dialogs.textTool.fit.height') },
+                      ...(shape ? [{ value: 'shape' as TextFit, label: td('dialogs.textTool.fit.shape') }] : []),
+                      { value: 'box' as TextFit, label: td('dialogs.textTool.fit.box') },
+                    ]}
+                    onChange={setFit}
+                  />
+                </div>
+                {hasBox ? <div className="cam-field-message">{td('dialogs.textTool.fitHelp')}</div> : null}
+              </div>
+            )}
+            {fit === 'box' && !isEdit ? (
+              <div className="text-dialog__pair">
+                <NumberField
+                  id="text-tool-box-width"
+                  label={td('dialogs.textTool.boxWidth')}
+                  value={boxWidth}
+                  valid={Number(boxWidth) > 0}
+                  onChange={setBoxWidth}
+                />
+                <NumberField
+                  id="text-tool-box-height"
+                  label={td('dialogs.textTool.boxHeight')}
+                  value={boxHeight}
+                  valid={Number(boxHeight) > 0}
+                  onChange={setBoxHeight}
+                />
+              </div>
+            ) : null}
+            {hasLines ? (
+              <div className="text-dialog__pair">
+                <div className="dialog-section-group">
+                  <label className="dialog-section-title">{td('dialogs.textTool.align')}</label>
+                  <div className="properties-field">
+                    <Select
+                      value={align}
+                      options={[
+                        { value: 'left' as TextAlign, label: td('dialogs.textTool.align.left') },
+                        { value: 'center' as TextAlign, label: td('dialogs.textTool.align.center') },
+                        { value: 'right' as TextAlign, label: td('dialogs.textTool.align.right') },
+                      ]}
+                      onChange={setAlign}
+                    />
+                  </div>
+                </div>
+                {hasBox ? (
+                  <div className="dialog-section-group">
+                    <label className="dialog-section-title">{td('dialogs.textTool.verticalAlign')}</label>
+                    <div className="properties-field">
+                      <Select
+                        value={verticalAlign}
+                        options={[
+                          { value: 'top' as TextBoxSettings['verticalAlign'], label: td('dialogs.textTool.verticalAlign.top') },
+                          { value: 'middle' as TextBoxSettings['verticalAlign'], label: td('dialogs.textTool.verticalAlign.middle') },
+                          { value: 'bottom' as TextBoxSettings['verticalAlign'], label: td('dialogs.textTool.verticalAlign.bottom') },
+                        ]}
+                        onChange={setVerticalAlign}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {hasBox ? (
+              <NumberField
+                id="text-tool-margin"
+                label={td('dialogs.textTool.margin')}
+                value={margin}
+                valid={marginValid}
+                onChange={setMargin}
+              />
+            ) : null}
+            <div className="cam-field-message">{td('dialogs.textTool.helpText')}</div>
           </div>
         </div>
 
@@ -279,6 +516,32 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
             {td(isEdit ? 'dialogs.common.apply' : 'dialogs.textTool.placeText')}
           </button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+interface NumberFieldProps {
+  id: string
+  label: string
+  value: string
+  valid: boolean
+  onChange: (value: string) => void
+}
+
+function NumberField({ id, label, value, valid, onChange }: NumberFieldProps) {
+  return (
+    <div className="dialog-section-group">
+      <label className="dialog-section-title" htmlFor={id}>{label}</label>
+      <div className="properties-field">
+        <input
+          id={id}
+          type="number"
+          step="any"
+          value={value}
+          aria-invalid={!valid}
+          onChange={(event) => onChange(event.target.value)}
+        />
       </div>
     </div>
   )

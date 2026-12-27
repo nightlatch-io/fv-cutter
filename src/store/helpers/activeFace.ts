@@ -440,6 +440,21 @@ export function faceArtworkTransform(
   return mirror ? affineMatrixOf(mirror) : null
 }
 
+/** Where to place a box so that, after the active face's mirroring, its top left corner lands on `corner`. */
+export function faceBoxAnchor(
+  project: Pick<Project, 'setups' | 'activeSetupId' | 'stock'>,
+  corner: Point,
+  size: { width: number; height: number },
+): Point {
+  const mirror = faceArtworkMirror(project, corner)
+  if (!mirror) return corner
+  const opposite = mirror({ x: corner.x + size.width, y: corner.y + size.height })
+  return {
+    x: corner.x + Math.max(0, corner.x - opposite.x),
+    y: corner.y + Math.max(0, corner.y - opposite.y),
+  }
+}
+
 /** {@link crossFaceArtworkMirror} as a matrix to compose onto an instance transform. */
 export function crossFaceArtworkTransform(
   project: Pick<Project, 'setups' | 'activeSetupId' | 'stock'>,

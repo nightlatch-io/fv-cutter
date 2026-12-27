@@ -28,7 +28,7 @@ import {
   defaultTopSetup,
   getStockBounds,
   IDENTITY_MATRIX,
-  BASE_PROJECT_VERSION, BOWL_TRAY_PROJECT_VERSION, POINT_ROUNDOVER_PROJECT_VERSION, STENCIL_TEXT_PROJECT_VERSION, TAPERED_BALL_PROJECT_VERSION, TOOL_TYPES, cloneTextLayout,
+  BASE_PROJECT_VERSION, BOWL_TRAY_PROJECT_VERSION, POINT_ROUNDOVER_PROJECT_VERSION, STENCIL_TEXT_PROJECT_VERSION, TAPERED_BALL_PROJECT_VERSION, TEXT_BLOCK_PROJECT_VERSION, TOOL_TYPES, cloneTextLayout,
   normalizeRoundStock,
 } from '../../types/project'
 import type {
@@ -70,6 +70,7 @@ import {
   type MachineRescuer,
   type MachineSnapshotNormalization,
 } from './normalize'
+import { usesTextBlock } from '../../text/textSettings'
 import { createFeatureInstance } from './featureDefinitions'
 import { invertMatrix, multiplyMatrix } from './instanceTransforms'
 import { resolveFeatureRow } from './resolveFeatures'
@@ -93,6 +94,8 @@ export type ProjectMetaFormatInput = Omit<ProjectMeta, 'projectType'> & { projec
 
 /** The oldest project schema that represents every tool, layer and text run in this file. */
 export function projectFormatVersion({ tools, bands, stock, featureDefinitions }: Pick<Project, 'tools' | 'bands' | 'featureDefinitions'> & { stock?: { shaped?: unknown } }): Project['version'] {
+  // An older build would draw the run in another font, spacing or line layout.
+  if (Object.values(featureDefinitions).some(definition => definition.text && usesTextBlock(definition.text))) return TEXT_BLOCK_PROJECT_VERSION
   if (tools.some(tool => tool.type === 'tapered_ball_endmill')) return TAPERED_BALL_PROJECT_VERSION
   // An older build would drop the bridges and cut the letters' middles loose.
   if (Object.values(featureDefinitions).some(definition => definition.text?.stencil)) return STENCIL_TEXT_PROJECT_VERSION

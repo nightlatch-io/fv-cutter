@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import type { Point } from '../../types/project'
 import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { DRAWING_MENU, useCanReshapeSelection } from '../drawing/drawingMenu'
@@ -202,8 +203,8 @@ export function ToolRail({ onZoomToModel: _onZoomToModel, onImportComplete: _onI
     creationCommands.activateShape(shape)
   }
 
-  function confirmTextTool(config: TextToolConfig) {
-    creationCommands.confirmTextTool(config)
+  function confirmTextTool(config: TextToolConfig, placeAt?: Point) {
+    creationCommands.confirmTextTool(config, placeAt)
     setShowTextDialog(false)
   }
 

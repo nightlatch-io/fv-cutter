@@ -2611,6 +2611,20 @@
   pointer-events: none;
 }
 
+.ui-select__dropdown--long {
+  max-height: min(44vh, 340px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.properties-field .ui-select__search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  margin-bottom: 3px;
+}
+
 .ui-select--detailed .ui-select__dropdown {
   max-height: min(48vh, 520px);
   overflow-x: hidden;

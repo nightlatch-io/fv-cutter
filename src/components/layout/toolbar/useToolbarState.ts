@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import type { Point } from '../../../types/project'
 import { useState } from 'react'
 import { useCreationShapeCommands } from '../../../commands/creationShapes'
 import { useFileCommands } from '../../../commands/fileCommands'
@@ -70,8 +71,8 @@ export function useToolbarState(
     setNameVal(project.meta.name)
   }
 
-  function confirmTextTool(config: TextToolConfig) {
-    creationCommands.confirmTextTool(config)
+  function confirmTextTool(config: TextToolConfig, placeAt?: Point) {
+    creationCommands.confirmTextTool(config, placeAt)
     setShowTextDialog(false)
   }
 

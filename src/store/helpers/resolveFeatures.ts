@@ -45,7 +45,7 @@ export {
   isMirrorTransform,
   transformProfileByMatrix,
 } from '../../geometry/profileMatrix'
-import { getTextFrameProfile } from '../../text'
+import { getTextFrameProfile, textRunConfig } from '../../text'
 import { cannedShapeFrame } from '../../cannedShapes'
 import { multiplyMatrix, translateMatrix } from './instanceTransforms'
 
@@ -221,16 +221,9 @@ export function resolveFeatureRow(
   // in definition-local space and letting the instance transform carry it into
   // the world makes the template-bounds-to-frame mapping exactly that transform
   // — and keeps the baseline per-instance, since the frame is per-instance too.
-  if (definition.text && feature.textLayout) {
+  if (definition.text && feature.textLayout && !definition.text.box) {
     sketch.profile = transformProfileAffine(
-      getTextFrameProfile({
-        text: definition.text.text,
-        style: definition.text.style,
-        fontId: definition.text.fontId,
-        size: definition.text.size,
-        operation: definition.operation,
-        layout: feature.textLayout,
-      }, { x: 0, y: 0 }),
+      getTextFrameProfile(textRunConfig(definition.text, definition.operation, feature.textLayout), { x: 0, y: 0 }),
       (point) => applyMatrixToPoint(transform, point),
     )
   }

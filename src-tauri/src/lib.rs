@@ -1,3 +1,5 @@
+mod fonts;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
@@ -44,6 +46,7 @@ fn cancel_app_exit_request(exit_coordinator: tauri::State<ExitCoordinator>) {
 pub fn run() {
   let app = tauri::Builder::default()
     .manage(ExitCoordinator::default())
+    .manage(fonts::InstalledFonts::default())
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -138,7 +141,7 @@ pub fn run() {
         let _ = window.emit("menu", id.to_string());
       }
     })
-    .invoke_handler(tauri::generate_handler![request_app_exit, cancel_app_exit_request, restart_after_update, set_export_menu_label])
+    .invoke_handler(tauri::generate_handler![request_app_exit, cancel_app_exit_request, restart_after_update, set_export_menu_label, fonts::list_installed_fonts, fonts::read_installed_font])
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_opener::init())

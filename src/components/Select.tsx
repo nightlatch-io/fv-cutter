@@ -35,10 +35,19 @@ interface SelectProps<T extends string> {
   options: SelectOption<T>[]
   onChange: (value: T) => void
   disabled?: boolean
+  /** Adds a search field with this label above the options, for long lists. */
+  searchLabel?: string
 }
 
-export function Select<T extends string>({ value, options, onChange, disabled }: SelectProps<T>) {
-  const [open, setOpen] = useState(false)
+export function Select<T extends string>({ value, options, onChange, disabled, searchLabel }: SelectProps<T>) {
+  const [open, setOpenState] = useState(false)
+  const [query, setQuery] = useState('')
+  const setOpen = (next: boolean | ((current: boolean) => boolean)) => {
+    setQuery('')
+    setOpenState(next)
+  }
+  const wanted = query.trim().toLowerCase()
+  const shownOptions = wanted ? options.filter((option) => option.label.toLowerCase().includes(wanted)) : options
   const rootRef = useRef<HTMLDivElement>(null)
   const selectedLabel = options.find((o) => o.value === value)?.label ?? value
   const hasDetailedOptions = options.some((option) => option.detail)
@@ -47,11 +56,14 @@ export function Select<T extends string>({ value, options, onChange, disabled }:
     if (!open) return
     function handlePointerDown(event: PointerEvent) {
       if (!rootRef.current?.contains(event.target as Node)) {
-        setOpen(false)
+        setOpenState(false)
+        setQuery('')
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key !== 'Escape') return
+      setOpenState(false)
+      setQuery('')
     }
     window.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown)
@@ -78,10 +90,21 @@ export function Select<T extends string>({ value, options, onChange, disabled }:
         <span className="ui-select__arrow" aria-hidden="true" />
       </button>
       {open && (
-        <div className="ui-select__dropdown" role="listbox">
-          {options.map((option, index) => (
+        <div className={`ui-select__dropdown ${searchLabel ? 'ui-select__dropdown--long' : ''}`} role="listbox">
+          {searchLabel ? (
+            <input
+              className="ui-select__search"
+              type="search"
+              value={query}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
+              autoFocus
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          ) : null}
+          {shownOptions.map((option, index) => (
             <Fragment key={option.value}>
-              {option.group !== undefined && option.group !== options[index - 1]?.group ? (
+              {option.group !== undefined && option.group !== shownOptions[index - 1]?.group ? (
                 <div className="ui-select__group" role="presentation">{option.group}</div>
               ) : null}
               <div

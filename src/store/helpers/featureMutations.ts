@@ -30,7 +30,8 @@ import {
   type FeatureOffset,
 } from '../../sketch/constraintSolver'
 import { transformProfile } from '../../geometry/profile'
-import { refitTextFrameProfile } from '../../text'
+import { refitTextFrameProfile, textRunConfig } from '../../text'
+import { sameTextBlock } from '../../text/textSettings'
 import { cloneCannedShapeData } from '../../types/project'
 import { cannedShapeFrame } from '../../cannedShapes'
 import { applyCannedShapeModelSpans, rebuildCannedShapeModelDefinitions } from '../../cannedShapes/model'
@@ -68,13 +69,14 @@ function refitTextFrame(
     && previous.style === text.style
     && previous.fontId === text.fontId
     && previous.size === text.size
+    && sameTextBlock(previous, text)
   ) {
     return definition.profile
   }
   return refitTextFrameProfile(
     definition.profile,
-    { ...previous, operation: definition.operation, layout: null },
-    { ...text, operation, layout: null },
+    textRunConfig(previous, definition.operation),
+    textRunConfig(text, operation),
   )
 }
 
