@@ -100,6 +100,7 @@ const OPERATION_FIELDS: Record<keyof Required<Operation>, FieldProbe> = {
   fluteReverse: { role: 'computation', change: { fluteReverse: true } },
   inlay: { role: 'computation', change: { inlay: { groupId: 'inlay', part: 'plug', style: 'v_carve', pocketDepth: 5, plugDepth: 4, surfaceGap: 2, margin: 5, fitGap: 0.1 } } },
   clearFlatAreas: { role: 'computation', change: { clearFlatAreas: true } },
+  selectedShapesOnly: { role: 'computation', change: { selectedShapesOnly: true } },
   plasmaSide: { role: 'computation', change: { plasmaSide: 'inside' } },
   plasmaReverseDirection: { role: 'computation', change: { plasmaReverseDirection: true } },
   plasmaLeadIn: { role: 'computation', change: { plasmaLeadIn: 'line' } },

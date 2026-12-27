@@ -58,6 +58,25 @@ for (const half of [1, 2.5, 6]) {
   near(b.x, 160, half + 1, `half ${half}: end`)
 }
 
+// ── A stroke that fades below the cutoff for a while stays one line ─────
+{
+  const drawn = picture(200, 60, pen(2.5, [at(20, 30), at(180, 30)]))
+  const faded = (level: number): TraceImage => ({
+    ...drawn,
+    gray: drawn.gray.map((value, i) => {
+      const x = i % 200
+      const strength = Math.min(1, Math.max(level, Math.abs(x - 100) / 10 - 1))
+      return 1 - (1 - value) * strength
+    }),
+  })
+  assert(strokes(faded(0.42)).length === 1, 'a lighter stretch does not break the stroke')
+  assert(strokes(faded(0.1)).length === 2, 'a real gap stays a gap')
+  const apart = picture(200, 60, pen(2.5, [at(20, 15), at(180, 15)]))
+  const pale = picture(200, 60, pen(2.5, [at(20, 45), at(180, 45)]))
+  const both = { ...apart, gray: apart.gray.map((value, i) => value - (1 - pale.gray[i]) * 0.42) }
+  assert(strokes(both).length === 1, 'a pale line on its own is still left out')
+}
+
 // ── A square-ended bar keeps a straight end, without hooks to its corners
 {
   const [line, ...rest] = strokes(picture(120, 60, (x, y) => x > 20 && x < 100 && y > 22 && y < 38))

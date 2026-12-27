@@ -84,6 +84,7 @@ const OPERATION_FIELD_CLASSIFICATION: Record<keyof Operation, FieldClass> = {
   rotaryContinuousHelix: 'compare',
   followModelSurface: 'compare',
   clearFlatAreas: 'compare',
+  selectedShapesOnly: 'compare',
   chamferWidth: 'compare',
   chamferAngle: 'compare',
   chamferSide: 'compare',

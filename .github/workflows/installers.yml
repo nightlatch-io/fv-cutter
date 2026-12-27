@@ -62,6 +62,12 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+      # The AppImage tools Tauri downloads while bundling.
+      - uses: actions/cache@v4
+        if: runner.os == 'Linux'
+        with:
+          path: ~/.cache/tauri
+          key: tauri-bundler-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - name: Build
         shell: bash
@@ -71,7 +77,15 @@ jobs:
           # Windows shows the Cargo version in the file's properties.
           sed -i "s/^version = .*/version = \"$VERSION\"/" src-tauri/Cargo.toml
           echo "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$signed}}" > src-tauri/tauri.release.json
-          npm run tauri build -- --bundles ${{ matrix.bundles }} --config src-tauri/tauri.dist.json --config src-tauri/tauri.release.json
+          # Those downloads sometimes answer 503. Only a failed bundling step is tried again.
+          for attempt in 1 2 3 4; do
+            status=0
+            npm run tauri build -- --bundles ${{ matrix.bundles }} --config src-tauri/tauri.dist.json --config src-tauri/tauri.release.json 2>&1 | tee build.log || status=$?
+            if [ "$status" -eq 0 ]; then break; fi
+            if [ "$attempt" -eq 4 ] || ! grep -q 'failed to bundle project' build.log; then exit "$status"; fi
+            echo "::warning::Bundling failed on attempt $attempt, trying again."
+            sleep $((attempt * 30))
+          done
       - name: Collect
         shell: bash
         run: |

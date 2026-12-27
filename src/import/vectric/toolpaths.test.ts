@@ -18,6 +18,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { computeOperationToolpath } from '../../engine/toolpaths/generateOperation'
+import { selectedShapesProject } from '../../engine/toolpaths/selectedShapes'
 import { projectWithFeatures } from '../../test/projectFixtures'
 import { circleProfile, newProject, polygonProfile, rectProfile, type FeatureFolder, type Project, type SketchFeature } from '../../types/project'
 import { syncFeatureTreeProject } from '../../store/helpers/normalize'
@@ -296,6 +297,62 @@ test('3D roughing and finishing target the relief inside their boundary', () => 
   assert.equal(area?.z_bottom, 0.4)
   const edge = Math.min(...relief.stl!.silhouettePaths!.flat().map(({ x }) => x))
   assert.ok(edge >= 2 && edge < 2.01, 'the rim of the relief outside the part is trimmed')
+})
+
+test('raster roughing rides over the relief', () => {
+  const { plan, project } = convert([square('board', 2, 2, 4)], [
+    toolpath('Rough', 'RoughMachine', { _pkpdDoZLevelRoughing: false, _pkpdZLevelStrategy: 0, _pkpdRoughingRasterAngle: 90, _pkpdRoughingAllowance: 0.02 }, ['board']),
+  ], [structuredClone(RELIEF)])
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  const [rough] = project.operations
+  assert.equal(rough.followModelSurface, true)
+  assert.equal(rough.pocketPattern, 'parallel')
+  assert.equal(rough.pocketAngle, 90)
+  assert.equal(rough.stockToLeaveAxial, 0.02)
+})
+
+test('3D roughing and finishing stop the same distance outside their boundary', () => {
+  const relief: SketchFeature = { ...structuredClone(RELIEF), sketch: square('relief', 1, 1, 8).sketch }
+  relief.stl = { scale: 1, axisSwap: 'none', silhouettePaths: [[{ x: 1, y: 1 }, { x: 9, y: 1 }, { x: 9, y: 9 }, { x: 1, y: 9 }]] }
+  const { plan } = convert([square('area', 3, 3, 3)], [
+    toolpath('Rough', 'RoughMachine', { _pkpdDoZLevelRoughing: true, _pkpdRoughingAllowance: 0.02, _pkpdAllowance: 0.25 }, ['area']),
+    toolpath('Finish', 'FinishMachine', { _pkpdDoRaster: true, _pkpdAllowance: 0.25 }, ['area'], { ...END_MILL, className: 'mcBallNoseTool', shape: 'ball_endmill' }),
+  ], [relief])
+  const left = (name: string) => Math.min(...plan.features.find((feature) => feature.name === `${name} boundary`)!.sketch.profile.segments.map((segment) => ('to' in segment ? segment.to.x : Infinity)))
+  assert.ok(Math.abs(left('Rough') - 2.75) < 1e-3, 'a rough keeps the tool centre inside its region')
+  assert.ok(Math.abs(left('Finish') - (2.75 + END_MILL.diameter / 2)) < 1e-3, 'a finish passes its region by the tool radius')
+})
+
+test('flat cuts keep to their own shapes and depth under a relief', () => {
+  const { project } = convert([square('board', 2, 2, 4), square('hole', 3, 3, 1)], [
+    toolpath('Finish', 'FinishMachine', { _pkpdDoRaster: true }, ['board'], { ...END_MILL, className: 'mcBallNoseTool', shape: 'ball_endmill' }),
+    toolpath('Hole', 'Pocket', { _pkpdCutDepth: 0.25, _mctddNumPasses: 1 }, ['hole']),
+    toolpath('Cut out', 'Profile Outside', { _ppdCutDepth: 1, _mctddNumPasses: 4 }, ['board']),
+  ], [structuredClone(RELIEF)])
+  const hole = project.operations.find(({ kind }) => kind === 'pocket')!
+  const lowest = (operation: typeof hole) => {
+    const { moves } = computeOperationToolpath(project, operation)!.result
+    assert.ok(moves.length > 0, `${operation.name} cuts`)
+    return Math.min(...moves.map(({ to }) => to.z))
+  }
+  assert.equal(hole.selectedShapesOnly, true)
+  assert.ok(Math.abs(lowest(hole) - 0.75) < 1e-6, 'the hole stops at its own depth')
+  assert.ok(Math.abs(lowest(project.operations.find(({ kind }) => kind === 'edge_route_outside')!)) < 1e-6)
+  const stopped = computeOperationToolpath(project, { ...hole, selectedShapesOnly: false })!.result
+  assert.ok(stopped.moves.every(({ to }) => Math.abs(to.z - 0.75) > 1e-6), 'without the option the relief and its recess change the cut')
+})
+
+test('a 3D finish covers a relief larger than the part under it', () => {
+  const part = square('part', 3, 3, 2)
+  const { project } = convert([part], [
+    toolpath('Finish', 'FinishMachine', { _pkpdDoRaster: true }, ['part'], { ...END_MILL, className: 'mcBallNoseTool', shape: 'ball_endmill' }),
+    toolpath('Cut out', 'Profile Outside', { _ppdStartDepth: 0.8, _ppdCutDepth: 0.2, _mctddNumPasses: 1 }, ['part']),
+  ], [structuredClone(RELIEF)])
+  const [finish] = project.operations
+  assert.equal(finish.selectedShapesOnly, true)
+  const seen = selectedShapesProject(project, finish).project.features.map(({ definitionId }) => project.featureDefinitions[definitionId].operation)
+  assert.ok(seen.includes('model') && seen.includes('region'))
+  assert.ok(!seen.includes('add') && !seen.includes('subtract'), 'the part would mask the relief above it')
 })
 
 test('a cut that follows a 3D surface is reported, not cut flat', () => {

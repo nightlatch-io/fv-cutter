@@ -47,6 +47,7 @@ import type { Operation, OperationKind, SetupFace, Tool } from '../../types/proj
 import { isRotaryOperationKind, isSignCutKind, isTrochoidalCarve, isTrochoidalEdgeRoughing, isTrochoidalPocket } from '../../types/project'
 import { canStayDown, clearingControlApplies, type ClearingControl } from '../../engine/toolpaths/clearingControls'
 import { takesPocketPattern, usesTangentLinks } from '../../engine/toolpaths/pocketPatterns'
+import { takesSelectedShapesOnly } from '../../engine/toolpaths/selectedShapes'
 import { roughingRingIsTheFinishedWall } from '../../engine/toolpaths/xyLead'
 import { hasConfiguredFinishScallopHeight } from '../../engine/toolpaths/scallopHeight'
 import {
@@ -238,6 +239,7 @@ export const OPERATION_FIELD_IDS = [
   // What it cuts.
   'target',
   'targetSource',
+  'selectedShapesOnly',
   'chamferSide',
   'chamferLineEdge',
   'fluteReverse',
@@ -359,6 +361,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   // ── What it cuts.
   { id: 'target', group: 'target', appliesTo: always },
   { id: 'targetSource', group: 'target', appliesTo: always },
+  { id: 'selectedShapesOnly', group: 'target', appliesTo: (operation) => takesSelectedShapesOnly(operation.kind) && !operation.chainLink },
   { id: 'chamferSide', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
   { id: 'chamferLineEdge', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
   { id: 'fluteReverse', group: 'target', appliesTo: (operation) => operation.kind === 'fluting' },

@@ -98,6 +98,50 @@ function thin(mask: Uint8Array, width: number): void {
   }
 }
 
+/** How far below the cutoff a stroke may fade, as a share of the cutoff. */
+const FADED = 0.7
+/** A faded sample this much weaker than what is beside it is the stroke's soft edge, not its middle. */
+const SOFT_EDGE = 0.6
+/** Growing by more than this share of what is clearly marked means it is running into the paper's grain. */
+const MOST_FADED = 0.35
+
+/**
+ * Marks what is above the cutoff, and goes on along strokes that fade below it.
+ * A pen or chalk line pressed lighter for a moment stays one line that way,
+ * while faint marks that no clear stroke leads to are still left out.
+ */
+function markStrokes(levels: Float32Array, cols: number, threshold: number): Uint8Array {
+  const clear = Uint8Array.from(levels, (level) => (level > threshold ? 1 : 0))
+  const mask = clear.slice()
+  const rows = levels.length / cols
+  const strongestNear = (at: number): number => {
+    const x = at % cols
+    const y = (at - x) / cols
+    let strongest = 0
+    for (let v = Math.max(0, y - 2); v <= Math.min(rows - 1, y + 2); v += 1) {
+      for (let u = Math.max(0, x - 2); u <= Math.min(cols - 1, x + 2); u += 1) strongest = Math.max(strongest, levels[v * cols + u])
+    }
+    return strongest
+  }
+  const offsets = neighbourOffsets(cols)
+  const reached: number[] = []
+  for (let i = 0; i < mask.length; i += 1) if (mask[i]) reached.push(i)
+  let room = reached.length * MOST_FADED
+  while (reached.length > 0) {
+    const from = reached.pop()!
+    for (const offset of offsets) {
+      const i = from + offset
+      // The border is empty, so a marked sample always has all its neighbours.
+      if (mask[i] || levels[i] <= threshold * FADED || levels[i] <= strongestNear(i) * SOFT_EDGE) continue
+      room -= 1
+      if (room < 0) return clear
+      mask[i] = 1
+      reached.push(i)
+    }
+  }
+  return mask
+}
+
 /** Distance from every marked sample to the nearest unmarked one, within a few percent. */
 function depths(mask: Uint8Array, width: number): Float32Array {
   const depth = new Float32Array(mask.length)
@@ -487,7 +531,7 @@ export function traceCenterlines(image: TraceImage, settings: TraceSettings): Tr
   const smoothing = clampSmoothing(settings.smoothing)
   const cols = image.cols + 2
   const levels = paddedLevels(markLevels(image, invert), image.cols, image.rows, 0.3 + smoothing * 0.25)
-  const mask = Uint8Array.from(levels, (level) => (level > threshold ? 1 : 0))
+  const mask = markStrokes(levels, cols, threshold)
   const depth = depths(mask, cols)
   thin(mask, cols)
   const skeleton = readSkeleton(mask, depth, cols)

@@ -321,9 +321,10 @@ function surfaceSettings(toolpath: VectricToolpath, context: CutContext): CutSet
   const page = settingsPage(settings, '_pkpd')
   const raster = (angle: number): Partial<Operation> => ({ pocketPattern: 'parallel', pocketAngle: angle })
   if (/^roughmachine$/i.test(toolpath.type)) {
-    if (!page.flag('DoZLevelRoughing')) return null
+    // The alternative to Z levels is a raster that rides over the relief.
+    const followSurface = !page.flag('DoZLevelRoughing')
     const allowance = round(page.inches('RoughingAllowance') * context.unitScale)
-    const offset = page.number('ZLevelStrategy') === 0
+    const offset = !followSurface && page.number('ZLevelStrategy') === 0
     return {
       kind: 'rough_surface',
       startDepth: 0,
@@ -333,6 +334,7 @@ function surfaceSettings(toolpath: VectricToolpath, context: CutContext): CutSet
         cutDirection: page.number('CutDirection') === 0 ? 'climb' : 'conventional',
         stockToLeaveRadial: allowance,
         stockToLeaveAxial: allowance,
+        ...(followSurface ? { followModelSurface: true } : {}),
       },
       omitted: false,
       boundaryAllowance: page.inches('Allowance'),
@@ -465,10 +467,11 @@ export function planVectricToolpaths(params: {
         report('toolpath-no-shapes', { name }, 'omitted')
         continue
       }
-      // The engine lets the tool centre pass a region by the tool radius and the stock left on walls.
+      // A finish lets the tool centre pass a region by the tool radius and the stock left on walls,
+      // a rough keeps the centre inside it. The allowance is how far Vectric lets the centre pass.
       const radius = tool ? (tool.diameter / 2) * (tool.inMm ? 1 / 25.4 : 1) * unitScale : 0
       const reach = radius + (cut.patch.stockToLeaveRadial ?? 0)
-      const growth = cut.boundaryAllowance * unitScale - reach
+      const growth = cut.boundaryAllowance * unitScale - (cut.kind === 'finish_surface' ? reach : 0)
       const area = boundary.length > 0 ? boundary.map((shape) => flattenFeatureToClipperPath(shape)) : tops.flatMap(modelSilhouetteClipperPaths)
       // One radius more than the cutter needs, so only the boundary limits it.
       recesses.push(...grownPaths(area, cut.boundaryAllowance * unitScale + reach + radius))
@@ -485,7 +488,7 @@ export function planVectricToolpaths(params: {
         }
       })
       features.push(...regions)
-      finish([{ name, kind: cut.kind, featureIds: [...tops, ...regions].map(({ id }) => id), bottom: false, patch: cut.patch }])
+      finish([{ name, kind: cut.kind, featureIds: [...tops, ...regions].map(({ id }) => id), bottom: false, patch: { ...cut.patch, selectedShapesOnly: true } }])
       continue
     }
 
@@ -506,8 +509,9 @@ export function planVectricToolpaths(params: {
 
     const start = round(cut.startDepth * unitScale)
     const end = round((cut.startDepth + cut.cutDepth) * unitScale)
-    const patch = { ...cut.patch }
     const isEdge = cut.kind === 'edge_route_inside' || cut.kind === 'edge_route_outside'
+    // Vectric cuts exactly the chosen shapes, whatever relief or deeper pocket shares their place.
+    const patch: Partial<Operation> = { ...cut.patch, ...(isEdge || cut.kind === 'pocket' ? { selectedShapesOnly: true } : {}) }
     const overcut = round(end - stock.thickness)
     if (overcut > 0) {
       if (isEdge && overcut <= MAX_SPOILBOARD_CUT_IN * unitScale) {

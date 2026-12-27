@@ -27,6 +27,7 @@ import type { Units } from '../../utils/units'
 import type { NormalizedTool, ToolpathResult } from '../toolpaths/types'
 import { effectiveFeed } from '../toolpaths/feed'
 import { countersinkTipDepth } from '../toolpaths/drilling'
+import { takesSelectedShapesOnly } from '../toolpaths/selectedShapes'
 import { takesPocketPattern, usesTangentLinks } from '../toolpaths/pocketPatterns'
 import { canStayDown, clearingControlApplies } from '../toolpaths/clearingControls'
 import { resolvedEntryStrategy, supportsEntryStrategy } from '../toolpaths/entry'
@@ -600,6 +601,10 @@ function settingRows(operation: Operation, project: Project, tool: NormalizedToo
 
   if (operation.kind === 'v_carve_medial' && operation.clearFlatAreas) {
     rows.push({ label: translate('cam.operation.clearFlatAreas'), value: translate('booklet.value.enabled') })
+  }
+
+  if (takesSelectedShapesOnly(operation.kind) && operation.selectedShapesOnly) {
+    rows.push({ label: translate('cam.operation.selectedShapesOnly'), value: translate('booklet.value.enabled') })
   }
 
   if (followSurfaceRough) {

@@ -15,6 +15,7 @@
  */
 
 import { clearImportedModelCaches } from '../../engine/importedMesh'
+import { takesSelectedShapesOnly } from '../../engine/toolpaths/selectedShapes'
 import { clearSTLTransformedGeometryCache } from '../../engine/csg'
 import { machineExportDiagnostics, MachineDefinitionStructureSchema } from '../../engine/gcode/types'
 import type { MachineDefinition } from '../../engine/gcode/types'
@@ -331,6 +332,11 @@ export function normalizeOperation(rawOperation: Operation, project: Project, in
     ...('clearFlatAreas' in operation ? {
       clearFlatAreas: operation.kind === 'v_carve_medial' && typeof operation.clearFlatAreas === 'boolean'
         ? operation.clearFlatAreas
+        : undefined,
+    } : {}),
+    ...('selectedShapesOnly' in operation ? {
+      selectedShapesOnly: takesSelectedShapesOnly(operation.kind) && typeof operation.selectedShapesOnly === 'boolean'
+        ? operation.selectedShapesOnly
         : undefined,
     } : {}),
   }

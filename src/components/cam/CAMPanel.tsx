@@ -1412,6 +1412,16 @@ export function CAMPanel({
           <span>{camT('cam.operation.clearFlatAreas')}</span>
         </label>
       ),
+      selectedShapesOnly: () => (
+        <label className="properties-check">
+          <input
+            type="checkbox"
+            checked={operation.selectedShapesOnly ?? false}
+            onChange={(event) => updateOperation(operation.id, { selectedShapesOnly: event.target.checked })}
+          />
+          <span>{camT('cam.operation.selectedShapesOnly')}</span>
+        </label>
+      ),
       carveDepth: () => (
         <label className="properties-field">
           <span>{camT('cam.operation.carveDepth')}</span>

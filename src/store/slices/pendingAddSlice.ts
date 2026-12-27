@@ -440,7 +440,7 @@ export function createPendingAddSlice(
       if (!state.pendingAdd || !('anchor' in state.pendingAdd) || !state.pendingAdd.anchor) return
 
       const anchor = state.pendingAdd.anchor
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       const minSize = convertLength(0.01, 'mm', state.project.meta.units)
 
       if (state.pendingAdd.shape === 'rect' || state.pendingAdd.shape === 'tab' || state.pendingAdd.shape === 'clamp'
@@ -657,7 +657,7 @@ export function createPendingAddSlice(
       if (!state.pendingAdd || !('points' in state.pendingAdd) || state.pendingAdd.points.length < 3) return
       if (refusesSquareAroundSketch(state)) return
 
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       if (state.pendingAdd.shape === 'spline') {
         state.addSplineFeature(
           `Spline ${state.project.features.length + 1}`,
@@ -680,7 +680,7 @@ export function createPendingAddSlice(
       if (state.creationTarget === 'region') return
       if (refusesSquareAroundSketch(state)) return
 
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       const openPathOperation = state.creationTarget === 'construction' ? 'construction' as const : 'line' as const
       // A Line engraves on its enclosing solid's surface (pocket floor or
       // add top); inherit that Z so Follow Line doesn't carve in the air
@@ -927,7 +927,7 @@ export function createPendingAddSlice(
         return
       }
 
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       const feature = buildShapeFeature(
         state.project,
         state.creationTarget,
@@ -958,7 +958,7 @@ export function createPendingAddSlice(
         return
       }
 
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       const id = nextUniqueGeneratedId(state.project, 'f')
       const openCompositeOperation = state.creationTarget === 'construction' ? 'construction' as const : 'line' as const
       const profile = {
@@ -1059,7 +1059,7 @@ export function createPendingAddSlice(
         return []
       }
       if (refusesSquareAroundSketch(state)) return []
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       const createdIds = state.addGearFeature(
         `Gear ${state.project.features.length + 1}`,
         state.pendingAdd.anchor,
@@ -1097,7 +1097,7 @@ export function createPendingAddSlice(
       const width = perp * 2
       if (width < 1e-10) return
 
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       state.addSlotFeature(`Slot ${state.project.features.length + 1}`, p1, p2, width, depth)
       set({ pendingAdd: rearmPendingAdd(state.pendingAdd) })
     },
@@ -1109,7 +1109,7 @@ export function createPendingAddSlice(
       const circumradius = Math.hypot(point.x - anchor.x, point.y - anchor.y)
       if (circumradius < 1e-10) return
       const firstVertexAngle = Math.atan2(point.y - anchor.y, point.x - anchor.x)
-      const depth = Math.min(state.project.stock.thickness, 10)
+      const depth = state.project.stock.thickness
       if (star !== undefined) {
         state.addStarFeature(`Star ${state.project.features.length + 1}`, anchor.x, anchor.y,
           { points: sides, size: circumradius, inner: star, rotation: (firstVertexAngle * 180) / Math.PI }, depth)
