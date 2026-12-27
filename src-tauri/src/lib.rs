@@ -1,4 +1,6 @@
 mod fonts;
+#[cfg(target_os = "linux")]
+mod linux_graphics;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
@@ -44,6 +46,9 @@ fn cancel_app_exit_request(exit_coordinator: tauri::State<ExitCoordinator>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  #[cfg(target_os = "linux")]
+  linux_graphics::apply_workarounds();
+
   let app = tauri::Builder::default()
     .manage(ExitCoordinator::default())
     .manage(fonts::InstalledFonts::default())
