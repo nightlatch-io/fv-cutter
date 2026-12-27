@@ -89,8 +89,8 @@ const DEFAULT_INLAY_MARGIN_IN = 5 / 25.4
 const round = (value: number): number => Number(value.toFixed(6))
 
 /** Reads the settings of one dialog page; `_ppdInMM` and its siblings give the unit of that page's lengths. */
-function settingsPage(settings: ReadonlyMap<string, VectricSetting>, prefix: string) {
-  const toInch = settings.get(`${prefix}InMM`) === true ? 1 / 25.4 : 1
+function settingsPage(settings: ReadonlyMap<string, VectricSetting>, prefix: string, unitPrefix = prefix) {
+  const toInch = settings.get(`${unitPrefix}InMM`) === true ? 1 / 25.4 : 1
   const number = (key: string): number => {
     const value = settings.get(prefix + key)
     return typeof value === 'number' && Number.isFinite(value) ? value : 0
@@ -224,6 +224,11 @@ function pocketPattern(page: SettingsPage): Partial<Operation> {
   }
 }
 
+function isInlayDialog({ settings }: VectricToolpath): boolean {
+  const dialog = settings.get('EditingDialog')
+  return typeof dialog === 'string' && /inlay/i.test(dialog)
+}
+
 function pocketSettings(toolpath: VectricToolpath, context: CutContext): CutSettings {
   const { settings } = toolpath
   const { unitScale, hasModels } = context
@@ -250,7 +255,7 @@ function pocketSettings(toolpath: VectricToolpath, context: CutContext): CutSett
     startDepth: page.inches('StartDepth'),
     cutDepth,
     patch,
-    omitted: allowance < 0 || laterTool || (page.flag('ProjectToolpath') && hasModels),
+    omitted: allowance < 0 || laterTool || isInlayDialog(toolpath) || (page.flag('ProjectToolpath') && hasModels),
   }
 }
 
@@ -275,7 +280,7 @@ function profileSettings(toolpath: VectricToolpath, context: CutContext): CutSet
   const { settings } = toolpath
   const { unitScale, hasModels } = context
   const page = settingsPage(settings, '_ppd')
-  const kind = page.flag('DoFluting') ? 'fluting' : profileKind(toolpath)
+  const kind = profileKind(toolpath)
   if (!kind) return null
   if (page.flag('ProjectToolpath') && hasModels) return null
   const cutDepth = page.inches('CutDepth')
@@ -288,13 +293,11 @@ function profileSettings(toolpath: VectricToolpath, context: CutContext): CutSet
   }
   const stepIn = passes > 0 ? cutDepth / passes : 0
   if (stepIn > 0) patch.stepdown = round(stepIn * unitScale)
-  let omitted = lead.flag('DoRamping') || lead.flag('DoLeadOut')
+  // A straight inlay's profile rounds its corners and can have a shelf; neither has been seen in a sample.
+  let omitted = lead.flag('DoRamping') || lead.flag('DoLeadOut') || page.flag('DoFluting')
+    || isInlayDialog(toolpath) || page.number('InlayStepDepth') > 0
 
-  if (kind === 'fluting') {
-    patch.carveDepth = round(cutDepth * unitScale)
-    // Which settings hold the ramp is not confirmed, so the cut gets the default ramp.
-    omitted = true
-  } else if (kind === 'follow_line') {
+  if (kind === 'follow_line') {
     patch.carveDepth = round(cutDepth * unitScale)
     patch.maxCarveDepth = patch.carveDepth
     omitted ||= allowance !== 0 || ramp.flag('DoRamping')
@@ -313,6 +316,55 @@ function profileSettings(toolpath: VectricToolpath, context: CutContext): CutSet
     }
   }
   return { kind, startDepth: page.inches('StartDepth'), cutDepth, patch, omitted }
+}
+
+const FLUTE_RAMPS = ['full', 'start', 'start_end'] as const
+
+function flutingSettings(toolpath: VectricToolpath, { unitScale, hasModels }: CutContext): CutSettings {
+  // The page itself does not name its unit.
+  const page = settingsPage(toolpath.settings, '_mcfpd', '_vcgf')
+  const cutDepth = page.inches('CutDepth')
+  const type = FLUTE_RAMPS[page.number('FluteType')]
+  const share = page.number('RampRatio')
+  return {
+    kind: 'fluting',
+    startDepth: page.inches('StartDepth'),
+    cutDepth,
+    patch: {
+      carveDepth: round(cutDepth * unitScale),
+      fluteRamp: type ?? 'start',
+      fluteRampShape: page.number('RampType') === 1 ? 'smooth' : 'linear',
+      ...(page.flag('UseRampRatio')
+        ? { fluteRampPercent: Number((Math.min(1, Math.max(0, share)) * 100).toFixed(2)) }
+        // A length of zero is no ramp, which the percentage can say and the exact length cannot.
+        : page.inches('RampLength') > 0 ? { fluteRampDistance: round(page.inches('RampLength') * unitScale) } : { fluteRampPercent: 0 }),
+      ...(page.flag('ProjectToolpath') && hasModels ? { projectOntoModel: true } : {}),
+    },
+    omitted: type === undefined,
+  }
+}
+
+function chamferSettings(toolpath: VectricToolpath, { unitScale }: CutContext): CutSettings {
+  const page = settingsPage(toolpath.settings, '_chpd', '_vcgf')
+  const cutDepth = page.inches('ChamferDepth')
+  const angle = page.number('Angle')
+  const overcut = page.inches('Overcut')
+  const atTop = page.flag('VectorsAtTop')
+  return {
+    kind: 'chamfer',
+    startDepth: page.inches('StartDepth'),
+    cutDepth,
+    patch: {
+      chamferWidth: round(cutDepth * Math.tan((angle * Math.PI) / 180) * unitScale),
+      chamferAngle: Number(angle.toFixed(3)),
+      // Vectric's side is the one the slope falls towards; here it is the one the slope lies on.
+      chamferSide: page.flag('Inside') === atTop ? 'inside' : 'outside',
+      chamferLineEdge: atTop ? 'top' : 'bottom',
+      cutDirection: page.number('CutDirection') === 0 ? 'climb' : 'conventional',
+      ...(overcut > 0 ? { chamferOvercut: round(overcut * unitScale) } : {}),
+    },
+    omitted: false,
+  }
 }
 
 /** 3D roughing and finishing follow the imported model, so they have no depth of their own. */
@@ -340,12 +392,12 @@ function surfaceSettings(toolpath: VectricToolpath, context: CutContext): CutSet
       boundaryAllowance: page.inches('Allowance'),
     }
   }
-  if (!page.flag('DoRaster')) return null
   return {
     kind: 'finish_surface',
     startDepth: 0,
     cutDepth: 0,
-    patch: raster(page.number('RasterAngle')),
+    // Vectric's other strategy works inwards from the boundary, as rings over the surface.
+    patch: page.flag('DoRaster') ? raster(page.number('RasterAngle')) : { pocketPattern: 'constant_scallop' },
     omitted: page.flag('Do2ndRaster'),
     boundaryAllowance: page.inches('Allowance'),
   }
@@ -355,6 +407,8 @@ function surfaceSettings(toolpath: VectricToolpath, context: CutContext): CutSet
 function cutSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
   const { settings, type } = toolpath
   if (/^(rough|finish)machine$/i.test(type)) return surfaceSettings(toolpath, context)
+  if (has(settings, '_mcfpd')) return flutingSettings(toolpath, context)
+  if (settings.has('_chpdChamferDepth')) return chamferSettings(toolpath, context)
   // A V-carve also saves the pocket page, for its flat areas, so test it first.
   if (has(settings, '_vcpd')) return vCarveSettings(toolpath, context)
   if (has(settings, '_dpd')) return drillSettings(toolpath, context)
@@ -493,7 +547,7 @@ export function planVectricToolpaths(params: {
     }
 
     const fits = (feature: SketchFeature): boolean => (
-      cut.kind === 'follow_line' || cut.kind === 'fluting' || (cut.kind === 'drilling' ? feature.kind === 'circle' : featureHasClosedGeometry(feature))
+      cut.kind === 'follow_line' || cut.kind === 'fluting' || cut.kind === 'chamfer' || (cut.kind === 'drilling' ? feature.kind === 'circle' : featureHasClosedGeometry(feature))
     )
     const targets = ids.map((id) => byId.get(id)!).filter(fits)
     if (targets.length === 0 || !(cut.cutDepth > 0) || !(stock.thickness > cut.startDepth * unitScale)) {
@@ -518,6 +572,10 @@ export function planVectricToolpaths(params: {
         patch.verticalOvercut = overcut
         spoilboardDepth = Math.max(spoilboardDepth, overcut)
       } else {
+        if (cut.kind === 'chamfer' && patch.chamferLineEdge === 'top') {
+          // The slope keeps its place and only loses the part below the board.
+          patch.chamferWidth = round(patch.chamferWidth! * ((stock.thickness - start) / (end - start)))
+        }
         if (patch.carveDepth !== undefined) {
           patch.carveDepth = round(stock.thickness - start)
           if (patch.maxCarveDepth !== undefined) patch.maxCarveDepth = patch.carveDepth
@@ -709,7 +767,7 @@ function toProjectTool(record: VectricToolRecord, units: Units, id: string): Too
   const scale = record.inMm === (units === 'mm') ? 1 : record.inMm ? 1 / 25.4 : 25.4
   const diameter = round(record.diameter * scale)
   const labels: Record<NonNullable<VectricToolRecord['shape']>, string> = {
-    flat_endmill: 'End mill', ball_endmill: 'Ball nose', v_bit: 'V-bit', drill: 'Drill',
+    flat_endmill: 'End mill', ball_endmill: 'Ball nose', tapered_ball_endmill: 'Tapered ball nose', v_bit: 'V-bit', drill: 'Drill',
   }
   return {
     id,
@@ -718,6 +776,11 @@ function toProjectTool(record: VectricToolRecord, units: Units, id: string): Too
     units,
     type: record.shape,
     diameter,
+    ...(record.taper ? {
+      tipRadius: round(record.taper.tipRadius * scale),
+      taperAngle: Number(record.taper.angle.toFixed(3)),
+      cuttingLength: round(record.taper.length * scale),
+    } : {}),
     vBitAngle: record.shape === 'v_bit' && record.vBitAngle !== null ? Number(record.vBitAngle.toFixed(2)) : null,
     flutes: 2,
     material: 'carbide',
@@ -725,7 +788,7 @@ function toProjectTool(record: VectricToolRecord, units: Units, id: string): Too
     defaultFeed: round(record.feed * scale),
     defaultPlungeFeed: round(record.plungeFeed * scale),
     defaultStepdown: round(record.stepdown * scale),
-    defaultStepover: Math.min(1, Math.max(0.001, Number((record.stepover / record.diameter).toFixed(4)))),
+    defaultStepover: Math.min(1, Math.max(0.001, Number((record.stepover / (record.taper ? record.taper.tipRadius * 2 : record.diameter)).toFixed(4)))),
     maxCutDepth: 0,
   }
 }

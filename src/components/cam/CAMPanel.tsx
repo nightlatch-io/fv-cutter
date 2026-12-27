@@ -22,7 +22,7 @@ import { toolDefaultStepover } from '../../toolPresets'
 import { operationChain } from '../../engine/operations/operationChains'
 import { GeneratedRestRegions } from './GeneratedRestRegions'
 import { verticalOvercutFieldNotice } from './verticalOvercutNotice'
-import { DEFAULT_CHAMFER_ANGLE } from '../../engine/toolpaths/signCuts/chamfer'
+import { chamferAngle, chamferDepth, DEFAULT_CHAMFER_ANGLE } from '../../engine/toolpaths/signCuts/chamfer'
 import { DEFAULT_FLUTE_RAMP_PERCENT } from '../../engine/toolpaths/signCuts/fluting'
 import { INLAY_V_BIT_STEPOVER } from '../../store/helpers/inlayGroup'
 import type { InlaySettings } from '../../types/project'
@@ -1157,6 +1157,7 @@ export function CAMPanel({
     const countersinkNeedsVBit = countersinkTool !== null && countersinkTool.type !== 'v_bit'
     const countersinkExceedsTool = countersinkTool?.type === 'v_bit'
       && countersinkDiameter > countersinkTool.diameter
+    const operationChamferAngle = chamferAngle(operation, operationTool)
     const entryStrategy = resolvedEntryStrategy(operation)
     const entryLabels = {
       plunge: camT('cam.operation.entryPlunge'),
@@ -1220,6 +1221,17 @@ export function CAMPanel({
             units={project.meta.units}
             min={0.0001}
             onCommit={(value) => updateOperation(operation.id, { chamferWidth: value })}
+          />
+        </label>
+      ),
+      chamferDepth: () => (
+        <label className="properties-field">
+          <span>{camT('cam.chamfer.depth')}</span>
+          <DraftLengthInput
+            value={chamferDepth(operation.chamferWidth ?? 0, operationChamferAngle)}
+            units={project.meta.units}
+            min={0.0001}
+            onCommit={(value) => updateOperation(operation.id, { chamferWidth: value * Math.tan((operationChamferAngle * Math.PI) / 180) })}
           />
         </label>
       ),
@@ -1297,6 +1309,18 @@ export function CAMPanel({
           />
         </label>
       ),
+      fluteRampDistance: () => (
+        <label className="properties-field">
+          <span>{camT('cam.flute.rampDistance')}</span>
+          <DraftLengthInput
+            value={operation.fluteRampDistance ?? 0}
+            units={project.meta.units}
+            min={0}
+            onCommit={(value) => updateOperation(operation.id, { fluteRampDistance: value })}
+          />
+          <span className="cam-field-message">{camT('cam.flute.rampDistanceHint')}</span>
+        </label>
+      ),
       fluteRampShape: () => (
         <label className="properties-field">
           <span>{camT('cam.flute.shape')}</span>
@@ -1318,6 +1342,26 @@ export function CAMPanel({
             onChange={(event) => updateOperation(operation.id, { fluteReverse: event.target.checked })}
           />
           <span>{camT('cam.flute.reverse')}</span>
+        </label>
+      ),
+      projectOntoModel: () => (
+        <label className="properties-check">
+          <input
+            type="checkbox"
+            checked={operation.projectOntoModel ?? false}
+            onChange={(event) => updateOperation(operation.id, { projectOntoModel: event.target.checked })}
+          />
+          <span>{camT('cam.sign.projectOntoModel')}</span>
+        </label>
+      ),
+      useSelectionOrder: () => (
+        <label className="properties-check">
+          <input
+            type="checkbox"
+            checked={operation.useSelectionOrder ?? false}
+            onChange={(event) => updateOperation(operation.id, { useSelectionOrder: event.target.checked })}
+          />
+          <span>{camT('cam.sign.selectionOrder')}</span>
         </label>
       ),
       inlayPocketDepth: () => (
@@ -1383,6 +1427,54 @@ export function CAMPanel({
             units={project.meta.units}
             min={0}
             onCommit={(value) => updateInlay({ fitGap: value })}
+          />
+        </label>
+      ),
+      inlayGapOn: () => (
+        <label className="properties-field">
+          <span>{camT('cam.inlay.gapOn')}</span>
+          <Select
+            value={operation.inlay?.gapOn ?? 'plug'}
+            options={[
+              { value: 'plug', label: camT('cam.inlay.partPlug') },
+              { value: 'pocket', label: camT('cam.inlay.partPocket') },
+            ]}
+            onChange={(value) => updateInlay({ gapOn: value })}
+          />
+        </label>
+      ),
+      inlayHole: () => (
+        <label className="properties-check">
+          <input
+            type="checkbox"
+            checked={operation.inlay?.hole ?? false}
+            onChange={(event) => updateInlay({ hole: event.target.checked })}
+          />
+          <span>{camT('cam.inlay.hole')}</span>
+          {operation.inlay?.part === 'pocket' && !operation.inlay.hole
+            ? <span className="cam-field-message">{camT('cam.inlay.largerToolHint')}</span> : null}
+        </label>
+      ),
+      inlayStepDepth: () => (
+        <label className="properties-field">
+          <span>{camT('cam.inlay.stepDepth')}</span>
+          <DraftLengthInput
+            value={operation.inlay?.stepDepth ?? 0}
+            units={project.meta.units}
+            min={0}
+            onCommit={(value) => updateInlay({ stepDepth: value })}
+          />
+          <span className="cam-field-message">{camT('cam.inlay.stepHint')}</span>
+        </label>
+      ),
+      inlayStepWidth: () => (
+        <label className="properties-field">
+          <span>{camT('cam.inlay.stepWidth')}</span>
+          <DraftLengthInput
+            value={operation.inlay?.stepWidth ?? 0}
+            units={project.meta.units}
+            min={0}
+            onCommit={(value) => updateInlay({ stepWidth: value })}
           />
         </label>
       ),

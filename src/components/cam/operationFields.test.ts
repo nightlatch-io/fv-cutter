@@ -148,6 +148,7 @@ function everyOperationShape(): Operation[] {
   shapes.push(
     makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'v_carve' } }),
     makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'straight' } }),
+    makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'straight', stepDepth: 2, stepWidth: 3 } }),
   )
   return shapes
 }

@@ -1024,6 +1024,14 @@ export interface InlaySettings {
   plugBorder?: 'margin' | 'drawn'
   /** Straight only: play between plug and pocket, on each side. */
   fitGap: number
+  /** Straight only: the part that gives up the play. Absent = `plug`. */
+  gapOn?: InlayPart
+  /** Straight only: cut the pocket out along its outline, as a hole. */
+  hole?: boolean
+  /** Straight only: a plug that goes in from the back keeps a shelf this far below its face. 0 or absent = no shelf. */
+  stepDepth?: number
+  /** Straight only: how far the shelf reaches past the outline. */
+  stepWidth?: number
 }
 
 export interface Operation {
@@ -1160,10 +1168,16 @@ export interface Operation {
   fluteRamp?: FluteRamp
   /** Fluting only: length of each ramp as a percentage of the longest that fits. */
   fluteRampPercent?: number
+  /** Fluting: exact ramp length in project units. Above 0 it replaces `fluteRampPercent`. */
+  fluteRampDistance?: number
   fluteRampShape?: FluteRampShape
   /** Fluting only: starts at the other end of each line. */
   fluteReverse?: boolean
   inlay?: InlaySettings
+  /** Fluting and inlay: lower the cut onto the 3D model, so depths count from its surface. */
+  projectOntoModel?: boolean
+  /** Chamfer and fluting: cut the shapes in the order they were selected instead of the shortest route. */
+  useSelectionOrder?: boolean
   stockToLeaveRadial: number
   stockToLeaveAxial: number
   finishWalls: boolean

@@ -139,7 +139,7 @@ for (const [operation, closed] of [['add', true], ['line', false]] as const) {
   open(operation, closed)
   assert(store().addInlay(target('ell'), 'v_carve') === null, `an inlay refuses ${closed ? 'closed' : 'open'} ${operation} shapes`)
   assert(store().project.operations.length === 0 && store().project.features.length === 1, 'a refused inlay changes nothing')
-  assert((store().addOperation('chamfer', 'finish', target('ell')) !== null) === closed, 'a chamfer needs a closed outline')
+  assert(store().addOperation('chamfer', 'finish', target('ell')) !== null, 'a chamfer follows outlines and open lines')
   assert(store().addOperation('fluting', 'finish', target('ell')) !== null, 'flutes follow any line')
 }
 

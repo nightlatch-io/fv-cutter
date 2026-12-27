@@ -191,7 +191,10 @@ export function operationComputationEquals(a: Operation, b: Operation): boolean 
     && a.chamferOvercut === b.chamferOvercut
     && a.fluteRamp === b.fluteRamp
     && a.fluteRampPercent === b.fluteRampPercent
+    && a.fluteRampDistance === b.fluteRampDistance
     && a.fluteRampShape === b.fluteRampShape
+    && (a.projectOntoModel ?? false) === (b.projectOntoModel ?? false)
+    && (a.useSelectionOrder ?? false) === (b.useSelectionOrder ?? false)
     && a.fluteReverse === b.fluteReverse
     && projectsEqual(a.inlay ?? null, b.inlay ?? null)
     && a.stockToLeaveRadial === b.stockToLeaveRadial

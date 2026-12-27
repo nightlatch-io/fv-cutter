@@ -50,8 +50,14 @@ function tipDepth(moves: ToolpathMove[], x: number): number {
 }
 {
   const cut = run({ fluteRamp: 'start', fluteRampPercent: 20, fluteRampShape: 'smooth' })
-  near(cut.depth(20), 4 * Math.sin(Math.PI / 4), 0.02, 'a smooth ramp curves into full depth')
+  near(cut.depth(20), 4 * 0.75, 0.02, 'a smooth ramp curves into full depth')
   near(cut.depth(109.9), 4, 0.001, 'stays at full depth to the end')
+}
+{
+  const cut = run({ fluteRamp: 'start_end', fluteRampDistance: 10, fluteRampPercent: 90, fluteRampShape: 'linear' })
+  near(cut.depth(15), 2, 0.001, 'an exact ramp length replaces the percentage')
+  near(cut.depth(20), 4, 0.001, 'the ramp ends at its length')
+  near(run({ fluteRamp: 'start_end', fluteRampDistance: 500, fluteRampShape: 'linear' }).depth(60), 4, 0.001, 'a ramp is never longer than its half of the line')
 }
 {
   const cut = run({ fluteRamp: 'full', fluteRampShape: 'linear', fluteReverse: true })

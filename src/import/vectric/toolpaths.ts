@@ -29,7 +29,7 @@
 
 export type VectricSetting = number | boolean | string
 
-export type VectricToolShape = 'flat_endmill' | 'ball_endmill' | 'v_bit' | 'drill'
+export type VectricToolShape = 'flat_endmill' | 'ball_endmill' | 'tapered_ball_endmill' | 'v_bit' | 'drill'
 
 export interface VectricToolRecord {
   /** Archive class such as `mcEndMillTool`; null when the file never names this tool type. */
@@ -49,6 +49,16 @@ export interface VectricToolRecord {
   rpm: number
   /** Included angle in degrees, V-bits only. */
   vBitAngle: number | null
+  /** Tapered ball noses only. The archive has no tip size, so it comes from the tool's name. */
+  taper?: TaperedTip
+}
+
+export interface TaperedTip {
+  tipRadius: number
+  /** From vertical, in degrees. */
+  angle: number
+  /** Height of the tip and the cone together. */
+  length: number
 }
 
 export interface VectricToolpath {
@@ -65,7 +75,7 @@ export interface VectricToolpath {
 
 interface ArchiveString { start: number; end: number; value: string }
 interface SettingsRun { start: number; end: number; settings: Map<string, VectricSetting> }
-interface LocatedTool { start: number; end: number; typeId: number; tool: VectricToolRecord }
+interface LocatedTool { start: number; end: number; typeId: number; coneHeight: number; tool: VectricToolRecord }
 
 /** `<u16 class tag><u32 version>`, or the 6-byte big tag used past 32767 archive objects. */
 const PARAMETER_GAPS = [6, 10]
@@ -142,7 +152,45 @@ function shapeForClass(className: string | null): VectricToolShape | null {
   if (className === 'mcVBitTool') return 'v_bit'
   if (className === 'mcBallNoseTool') return 'ball_endmill'
   if (className === 'mcDrillTool' || className === 'mcThroughDrillTool') return 'drill'
+  if (className === 'mcRadiusedEngravingTool') return 'tapered_ball_endmill'
   return null
+}
+
+/** Height from the tip of a tapered ball nose to where its cone reaches the shank. */
+function taperHeight(radius: number, tipRadius: number, degrees: number): number {
+  const angle = (degrees * Math.PI) / 180
+  return tipRadius * (1 - Math.sin(angle)) + (radius - tipRadius * Math.cos(angle)) / Math.tan(angle)
+}
+
+/** Names give the tip as a radius or a diameter, and angles are rounded. */
+const MAX_ANGLE_MISMATCH = 4
+
+/**
+ * The archive stores the shank radius and the cone height. With the tip size
+ * from the name they fix the angle, and an angle in the name decides whether
+ * that size is a radius or a diameter. Null when they do not fit together.
+ */
+export function taperedTip(name: string, radius: number, coneHeight: number): TaperedTip | null {
+  const size = '(\\d+\\/\\d+|\\d*\\.?\\d+)'
+  const text = new RegExp(`tip\\s*${size}`, 'i').exec(name)?.[1] ?? /(\d+\/\d+)\s*"/.exec(name)?.[1]
+  if (!text || !(coneHeight > 0)) return null
+  const [top, bottom = '1'] = text.split('/')
+  const tip = Number(top) / Number(bottom)
+  const named = /(\d*\.?\d+)\s*(?:°|deg)/i.exec(name)?.[1]
+  const candidates = [tip / 2, ...(named ? [tip] : [])].flatMap((tipRadius) => {
+    if (!(tipRadius > 0) || tipRadius >= radius) return []
+    let [low, high] = [0.05, 80]
+    if (taperHeight(radius, tipRadius, low) < coneHeight || taperHeight(radius, tipRadius, high) > coneHeight) return []
+    for (let i = 0; i < 60; i += 1) {
+      const middle = (low + high) / 2
+      if (taperHeight(radius, tipRadius, middle) > coneHeight) low = middle
+      else high = middle
+    }
+    return [{ tipRadius, angle: low, length: coneHeight, mismatch: named ? Math.abs(low - Number(named)) : 0 }]
+  }).sort((a, b) => a.mismatch - b.mismatch)
+  const [best] = candidates
+  if (!best || best.mismatch > MAX_ANGLE_MISMATCH) return null
+  return { tipRadius: best.tipRadius, angle: best.angle, length: best.length }
 }
 
 /** Vectric's rate units, as a factor to mm per minute. */
@@ -190,6 +238,7 @@ function readTool(bytes: Uint8Array, view: DataView, afterName: number): Located
     start: afterName,
     end: at + 77 + nameLength,
     typeId,
+    coneHeight: coneHeight * (diameter / 2 / radius),
     tool: {
       className: tag.className,
       shape,
@@ -213,9 +262,14 @@ function nameToolClasses(tools: LocatedTool[]): void {
   for (const { typeId, tool } of tools) {
     if (tool.className) classByType.set(typeId, tool.className)
   }
-  for (const { typeId, tool } of tools) {
+  for (const { typeId, coneHeight, tool } of tools) {
     tool.className ??= classByType.get(typeId) ?? null
     tool.shape = shapeForClass(tool.className)
+    if (tool.shape === 'tapered_ball_endmill') {
+      const taper = taperedTip(tool.name, tool.diameter / 2, coneHeight)
+      if (taper) tool.taper = taper
+      else tool.shape = null
+    }
     if (tool.shape !== 'v_bit') tool.vBitAngle = null
   }
 }

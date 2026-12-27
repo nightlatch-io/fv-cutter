@@ -40,9 +40,12 @@ export interface SignShape {
 
 export function signShapes(project: Project, operation: Operation): SignShape[] {
   if (operation.target.source !== 'features') return []
-  const ids = new Set(operation.target.featureIds)
-  return resolvedProjectFeatures(project)
+  const { featureIds } = operation.target
+  const ids = new Set(featureIds)
+  const selected = resolvedProjectFeatures(project)
     .filter((feature) => ids.has(feature.id) && isMachinable(feature) && feature.kind !== 'stl')
+  if (operation.useSelectionOrder) selected.sort((a, b) => featureIds.indexOf(a.id) - featureIds.indexOf(b.id))
+  return selected
     .flatMap((feature) => expandFeatureGeometry(feature))
     .flatMap((feature) => {
       const { points } = flattenProfile(feature.sketch.profile)

@@ -24,7 +24,7 @@ import { circleProfile, newProject, polygonProfile, rectProfile, type FeatureFol
 import { syncFeatureTreeProject } from '../../store/helpers/normalize'
 import { CfbArchive, byteSliceSourceFromBytes } from './cfb'
 import { addVectricOperations, planVectricToolpaths, type VectricToolpathPlan } from './toolpathOperations'
-import { isToolpath, parseVectricToolpaths, toolpathName, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
+import { isToolpath, parseVectricToolpaths, taperedTip, toolpathName, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
 
 const PROFILED_GUID = 'e20c66e139c6b54ebb843e6e1d30c076'
 
@@ -184,15 +184,77 @@ test('one shape used by two toolpaths is copied when they need different cuts', 
   assert.ok(Math.abs(lowestZ(project, 1) + 0.01) < 1e-6, 'the through cut keeps its 0.01 in into the spoilboard')
 })
 
-test('a fluting toolpath ramps, and its unread ramp settings are reported', () => {
+test('a fluting toolpath keeps its ramp', () => {
+  const flute = (settings: Record<string, VectricSetting>) => {
+    const { plan, project } = convert([square('a', 2, 2, 4)], [
+      toolpath('Flutes', 'Fluting', { _mcfpdStartDepth: 0.1, _mcfpdCutDepth: 0.18, _mcfpdUseRampRatio: true, _mcfpdRampRatio: 0.4, _mcfpdRampLength: 1, ...settings }, ['a'], V_BIT),
+    ])
+    assert.deepEqual(codes(plan), ['toolpaths-converted'])
+    assert.ok(Math.abs(lowestZ(project, 0) - 0.72) < 1e-6)
+    return project.operations[0]
+  }
+  const full = flute({ _mcfpdFluteType: 0, _mcfpdRampType: 0 })
+  assert.deepEqual([full.kind, full.carveDepth, full.fluteRamp, full.fluteRampShape], ['fluting', 0.18, 'full', 'linear'])
+  const start = flute({ _mcfpdFluteType: 1, _mcfpdRampType: 1 })
+  assert.deepEqual([start.fluteRamp, start.fluteRampShape, start.fluteRampPercent, start.fluteRampDistance], ['start', 'smooth', 40, undefined])
+  const both = flute({ _mcfpdFluteType: 2, _mcfpdRampType: 1, _mcfpdUseRampRatio: false })
+  assert.deepEqual([both.fluteRamp, both.fluteRampDistance], ['start_end', 1])
+  assert.equal(flute({ _mcfpdFluteType: 1, _vcgfInMM: true, _mcfpdCutDepth: 4.572, _mcfpdStartDepth: 2.54 }).carveDepth, 0.18)
+})
+
+test('a chamfer lies on the side its downhill direction and its edge give', () => {
+  const side = (inside: boolean, atTop: boolean) => {
+    const settings = { _chpdStartDepth: 0, _chpdAngle: 30, _chpdChamferDepth: 0.4, _chpdInside: inside, _chpdVectorsAtTop: atTop }
+    return convert([square('a', 2, 2, 4)], [toolpath('Chamfer', 'uiChamferDialog', settings, ['a'], V_BIT)]).project.operations[0].chamferSide
+  }
+  // Around a part, falling outwards to the line; around a hole, falling inwards to it.
+  assert.deepEqual([side(false, false), side(true, false)], ['inside', 'outside'])
+  assert.deepEqual([side(true, true), side(false, true)], ['inside', 'outside'])
+})
+
+test('a chamfer keeps its size, side and edge', () => {
   const { plan, project } = convert([square('a', 2, 2, 4)], [
-    toolpath('Flutes', 'Profile On', { _ppdCutDepth: 0.18, _ppdStartDepth: 0, _ppdDoFluting: true, _mctddNumPasses: 3 }, ['a'], V_BIT),
+    toolpath('Chamfer', 'uiChamferDialog', {
+      EditingDialog: 'uiChamferDialog', _chpdStartDepth: 0.2, _chpdAngle: 30, _chpdChamferDepth: 0.4, _chpdInside: true, _chpdVectorsAtTop: true, _chpdOvercut: 0,
+    }, ['a'], V_BIT),
+    // The passes Vectric calculated for it.
+    toolpath('Chamfer', 'Profile Outside', { _ppdCutDepth: 0.4 }, [], V_BIT),
   ])
-  assert.deepEqual(codes(plan), ['toolpaths-converted', 'toolpath-settings-omitted'])
-  const [flutes] = project.operations
-  assert.equal(flutes.kind, 'fluting')
-  assert.equal(flutes.carveDepth, 0.18)
-  assert.ok(Math.abs(lowestZ(project, 0) - 0.82) < 1e-6)
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  const [chamfer] = project.operations
+  assert.deepEqual([chamfer.kind, chamfer.chamferSide, chamfer.chamferLineEdge], ['chamfer', 'inside', 'top'])
+  assert.ok(Math.abs(chamfer.chamferWidth! - 0.4 * Math.tan(Math.PI / 6)) < 1e-6)
+  assert.ok(Math.abs(lowestZ(project, 0) - 0.4) < 1e-6)
+})
+
+test('a tapered ball nose gets its tip from its name', () => {
+  const tip = (name: string, radius: number, cone: number) => {
+    const found = taperedTip(name, radius, cone)
+    return found && [found.tipRadius, Math.round(found.angle * 10) / 10]
+  }
+  assert.deepEqual(tip('Tapered Ball Nose (5.4°, Tip 0.03125 - 1/4")', 0.125, 1.0253), [0.03125, 5.4])
+  assert.deepEqual(tip('Tapered Ball Nose (15.3°, Tip 1.5 - 6 mm)', 3, 6.8011), [1.5, 15.3])
+  assert.deepEqual(tip('Tapered Ball Nose - 3.6 Deg Tip 0.0625, 0.25 inches', 0.125, 1.0539), [0.0625, 3.6])
+  assert.deepEqual(tip('Tapered Ball Nose 1/8"        77-102', 0.125, 3.5812), [0.0625, 1])
+  assert.equal(tip('Tapered Ball Nose', 0.125, 1), null)
+  assert.equal(tip('Tapered Ball Nose (5.4°, Tip 0.03125)', 0.125, 0.3), null)
+})
+
+test('a chamfer deeper than the board loses only the part below it', () => {
+  const settings = { _chpdStartDepth: 0, _chpdAngle: 45, _chpdChamferDepth: 1.25, _chpdInside: true, _chpdVectorsAtTop: true }
+  const { project } = convert([square('a', 3, 3, 4)], [toolpath('Chamfer', 'uiChamferDialog', settings, ['a'], { ...V_BIT, vBitAngle: 90 })])
+  const [operation] = project.operations
+  assert.ok(Math.abs(operation.chamferWidth! - project.stock.thickness) < 1e-6)
+  const { result } = computeOperationToolpath(project, operation)!
+  assert.ok(result.moves.length > 0)
+  assert.ok(Math.min(...result.moves.map(({ to }) => to.z)) > -1e-6)
+})
+
+test('a pocket with a tapered tool keeps its stepover distance', () => {
+  const tapered: VectricToolRecord = { ...END_MILL, shape: 'tapered_ball_endmill', stepover: 0.02, taper: { tipRadius: 0.03125, angle: 5.4, length: 1 } }
+  const settings = { _pkpdCutDepth: 0.25, _pkpdStartDepth: 0, _pkpdCutDirection: 1, _mctddNumPasses: 2 }
+  const [operation] = convert([square('a', 2, 2, 4)], [toolpath('Pocket', 'Pocket', settings, ['a'], tapered)]).project.operations
+  assert.ok(Math.abs(operation.stepover * 0.25 - 0.02) < 1e-4)
 })
 
 test('nested pocket shapes keep their islands', () => {

@@ -96,6 +96,7 @@ export type ToolpathWarningCode =
   | 'inlayNeedsBorder'
   | 'inlayNothingToClear'
   | 'inlayOffStock'
+  | 'projectionNeedsModel'
   // v-carve medial
   | 'vcarveMedialWrongKind'
   | 'vcarveMedialNeedsVBit'
@@ -773,6 +774,7 @@ const ERROR_CODES: ReadonlySet<ToolpathWarningCode> = new Set<ToolpathWarningCod
   'inlayNeedsTool',
   'inlayNeedsVBit',
   'inlayDepthInvalid',
+  'projectionNeedsModel',
 ])
 
 /**

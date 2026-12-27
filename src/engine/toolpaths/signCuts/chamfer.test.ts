@@ -17,11 +17,13 @@
 /** Run with: npx tsx src/engine/toolpaths/signCuts/chamfer.test.ts */
 
 import { computeOperationToolpath } from '../generateOperation'
+import { offsetLine } from './chamfer'
 import type { Operation, SketchFeature } from '../../../types/project'
 import { assert, BALL, MILL, near, rect, shape, signOperation, signProject, surfaceAt, THICKNESS, V60, V90 } from './signCutTestKit'
 
 function run(features: SketchFeature[], cutter: typeof V60, patch: Partial<Operation>) {
-  const project = signProject(features)
+  const base = signProject(features)
+  const project = base.tools.includes(cutter) ? base : { ...base, tools: [...base.tools, cutter] }
   const operation = signOperation(project, 'chamfer', features.map(({ id }) => id), cutter.id, patch)
   const result = computeOperationToolpath(project, operation)!.result
   return { ...result, at: (x: number, y: number) => surfaceAt([{ moves: result.moves, cutter }], { x, y }) }
@@ -70,12 +72,45 @@ const hole = shape('hole', rect(20, 20, 40, 40), 'subtract')
   }
 }
 {
+  // The slope is taller than the flank of this 8 mm V-bit, so it is cut in layers.
+  const small = { ...V90, id: 'small', diameter: 8 }
+  const cut = run([part], small, { chamferWidth: 12, stepdown: 3 })
+  for (const x of [20.1, 23, 26, 29, 31]) near(cut.at(x, 40), THICKNESS - (32 - x), 0.02, `the layers join into one slope at ${x}`)
+  near(cut.at(32.05, 40), THICKNESS, 0.001, 'the layers stop at the width')
+  near(cut.bounds!.minZ, THICKNESS - 12, 0.001, 'the layers stop at the depth')
+  for (const x of [18, 20, 24, 28]) {
+    const first = cut.moves.filter(({ to }) => to.z > THICKNESS - 3.01)
+    assert(surfaceAt([{ moves: first, cutter: small }], { x, y: 40 }) < THICKNESS - (x < 20 ? -1 : 0.7), `the first layer clears the material above the slope at ${x}`)
+  }
+}
+{
+  const shapes = [shape('far', rect(100, 100, 10, 10), 'add'), shape('near', rect(5, 5, 10, 10), 'add')]
+  const firstX = (useSelectionOrder: boolean) => run(shapes, V90, { chamferWidth: 1, useSelectionOrder }).moves.find(({ kind }) => kind === 'cut')!.from.x
+  assert(firstX(false) < 50 && firstX(true) > 50, 'shapes can be cut in the order selected')
+}
+{
+  // Seen from above with y pointing down, the left side of a line drawn downwards is at larger x.
+  const line = shape('line', [{ x: 40, y: 20 }, { x: 40, y: 80 }], 'line', false)
+  const inside = run([line], V90, { chamferWidth: 4, chamferSide: 'inside', chamferLineEdge: 'top' })
+  near(inside.at(40, 50), THICKNESS, 0.01, 'an open line is the top edge')
+  near(inside.at(43, 50), THICKNESS - 3, 0.01, 'inside is to the left of an open line')
+  const outside = run([line], V90, { chamferWidth: 4, chamferSide: 'outside', chamferLineEdge: 'bottom' })
+  near(outside.at(40, 50), THICKNESS - 4, 0.01, 'an open line is the bottom edge')
+  near(outside.at(37, 50), THICKNESS - 1, 0.01, 'outside is to its right')
+}
+{
+  const bend = offsetLine([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], 2)
+  assert(bend.some(({ x, y }) => x > 11.5 && x < 12.01 && y < 0), 'the outer side of a corner is rounded')
+  const inner = offsetLine([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], -2)
+  assert(inner.length === 3 && Math.abs(inner[1].x - 8) < 1e-9 && Math.abs(inner[1].y - 2) < 1e-9, 'the inner side keeps its corner')
+}
+{
   const refused = (code: string, cut: ReturnType<typeof run>) => {
     assert(cut.moves.length === 0 && cut.warnings.some((warning) => warning.code === code), `${code} refuses the cut`)
   }
   refused('noToolAssigned', run([part], MILL, { chamferWidth: 3 }))
   refused('chamferSizeInvalid', run([part], V90, { chamferWidth: 0 }))
-  refused('signCutToolTooSmall', run([part], V90, { chamferWidth: 14 }))
+  refused('signCutToolTooSmall', run([part], V90, { chamferWidth: 3, chamferOvercut: 12 }))
   refused('signCutTooDeep', run([part], V60, { chamferWidth: 12 }))
   refused('chamferNoRoom', run([shape('tiny', rect(20, 20, 2, 2), 'subtract')], V90, { chamferWidth: 2, chamferOvercut: 1.5 }))
 }

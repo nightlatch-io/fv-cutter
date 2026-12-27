@@ -16,7 +16,6 @@
 
 /** Which features the chamfer, fluting and inlay operations accept. */
 
-import { featureHasClosedGeometry } from '../../text'
 import type { OperationKind, SketchFeature } from '../../types/project'
 import { isMachinable } from './featureRoles'
 import { isVCarveCompatibleFeature } from './vcarveTargets'
@@ -24,5 +23,4 @@ import { isVCarveCompatibleFeature } from './vcarveTargets'
 export function isSignCutCompatibleFeature(kind: OperationKind, feature: SketchFeature): boolean {
   if (kind === 'inlay') return isVCarveCompatibleFeature(feature)
   return isMachinable(feature) && feature.kind !== 'stl' && feature.operation !== 'model'
-    && (kind !== 'chamfer' || featureHasClosedGeometry(feature))
 }
