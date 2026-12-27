@@ -1145,6 +1145,10 @@ export interface Operation {
    *  their full V depth, with rings `stepover` apart in `stepdown` passes.
    *  Missing or false cuts centre lines only, so existing projects are unchanged. */
   clearFlatAreas?: boolean
+  /** Pocket, Edge Route and 3D cuts on the top or bottom: let only the target decide where and how deep to cut,
+   *  not the models, parts and pockets around it (see `selectedShapesProject`). Missing or false counts them,
+   *  so existing projects are unchanged. */
+  selectedShapesOnly?: boolean
   /** Chamfer only: horizontal size of the slope, in project units. */
   chamferWidth?: number
   /** Chamfer only: slope angle from vertical in degrees. A V-bit's own angle replaces it. */

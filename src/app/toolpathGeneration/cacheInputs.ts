@@ -183,6 +183,7 @@ export function operationComputationEquals(a: Operation, b: Operation): boolean 
     && (a.rotaryContinuousHelix ?? false) === (b.rotaryContinuousHelix ?? false)
     && (a.followModelSurface ?? false) === (b.followModelSurface ?? false)
     && (a.clearFlatAreas ?? false) === (b.clearFlatAreas ?? false)
+    && (a.selectedShapesOnly ?? false) === (b.selectedShapesOnly ?? false)
     && a.chamferWidth === b.chamferWidth
     && a.chamferAngle === b.chamferAngle
     && a.chamferSide === b.chamferSide

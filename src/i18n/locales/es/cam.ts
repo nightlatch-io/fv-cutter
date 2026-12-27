@@ -280,6 +280,7 @@ export const camEs: Record<keyof typeof camEn, string> = {
   'cam.operation.stepoverRatio': 'Relación de paso lateral',
   'cam.operation.followModelSurface': 'Seguir la superficie del modelo',
   'cam.operation.clearFlatAreas': 'Vaciar las zonas planas anchas',
+  'cam.operation.selectedShapesOnly': 'Cortar solo las formas seleccionadas',
   'cam.operation.trochoidalRingPitch': 'Anillos separados {pitch} en un canal de {width}',
   'cam.operation.scallopHeight': 'Altura de cresta',
   'cam.operation.scallopHeightTooltip': 'Altura de cresta objetivo entre pasadas de acabado adyacentes con una fresa esférica.',

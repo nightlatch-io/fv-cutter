@@ -47,6 +47,7 @@ import type { Operation, OperationKind, SetupFace, Tool } from '../../types/proj
 import { isRotaryOperationKind, isSignCutKind, isTrochoidalCarve, isTrochoidalEdgeRoughing, isTrochoidalPocket } from '../../types/project'
 import { canStayDown, clearingControlApplies, type ClearingControl } from '../../engine/toolpaths/clearingControls'
 import { takesPocketPattern, usesTangentLinks } from '../../engine/toolpaths/pocketPatterns'
+import { takesSelectedShapesOnly } from '../../engine/toolpaths/selectedShapes'
 import { roughingRingIsTheFinishedWall } from '../../engine/toolpaths/xyLead'
 import { hasConfiguredFinishScallopHeight } from '../../engine/toolpaths/scallopHeight'
 import {
@@ -260,6 +261,7 @@ export const OPERATION_FIELD_IDS = [
   'fluteRampShape',
   'maxCarveDepth',
   'clearFlatAreas',
+  'selectedShapesOnly',
   'stepdown',
   'finishWalls',
   'finishFloor',
@@ -403,6 +405,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     appliesTo: (operation) => operation.kind === 'v_carve' || operation.kind === 'v_carve_medial',
   },
   { id: 'clearFlatAreas', group: 'depth', appliesTo: (operation) => operation.kind === 'v_carve_medial' },
+  { id: 'selectedShapesOnly', group: 'depth', appliesTo: (operation) => takesSelectedShapesOnly(operation.kind) && !operation.chainLink },
   {
     id: 'stepdown',
     group: (operation) => operation.kind === 'finish_surface' ? 'advanced' : 'depth',

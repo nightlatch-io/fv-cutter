@@ -280,6 +280,7 @@ export const camFr: Record<keyof typeof camEn, string> = {
   'cam.operation.stepoverRatio': 'Ratio de recouvrement',
   'cam.operation.followModelSurface': 'Suivre la surface du modèle',
   'cam.operation.clearFlatAreas': 'Évider les larges zones plates',
+  'cam.operation.selectedShapesOnly': 'Usiner uniquement les formes sélectionnées',
   'cam.operation.trochoidalRingPitch': 'Anneaux espacés de {pitch} dans un canal de {width}',
   'cam.operation.scallopHeight': 'Hauteur de crête',
   'cam.operation.scallopHeightTooltip': 'Hauteur de crête visée entre deux passes de finition adjacentes avec une fraise boule.',

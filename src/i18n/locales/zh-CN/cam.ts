@@ -306,6 +306,7 @@ export const camZhCN: Record<keyof typeof camEn, string> = {
   'cam.operation.stepoverRatio': '横向步距比',
   'cam.operation.followModelSurface': '跟随模型表面',
   'cam.operation.clearFlatAreas': '清除宽阔的平底区域',
+  'cam.operation.selectedShapesOnly': '仅切削所选形状',
   'cam.operation.trochoidalRingPitch': '环间距 {pitch}，通道宽 {width}',
   'cam.operation.scallopHeight': '残脊高度',
   'cam.operation.scallopHeightTooltip': '球头铣刀相邻精加工刀路之间的目标残脊高度。',

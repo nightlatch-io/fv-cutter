@@ -48,6 +48,7 @@ import { unsupportedRanges } from '../shapedStock'
  */
 
 import { layerGapWarning } from './layerProjection'
+import { selectedShapesProject } from './selectedShapes'
 import { isRotaryOperationKind } from '../../types/project'
 import { flatBottomVCarveChain, operationChainPrefix } from '../operations/operationChains'
 import { generateFlatBottomVCarve, type FlatBottomClearance } from './flatBottomVCarve'
@@ -224,10 +225,11 @@ function reachesCentreline(result: ToolpathResult): boolean {
  * features, which belong to the bar's unrolled sheet.
  */
 export function computeOperationToolpath(
-  project: Project,
+  sourceProject: Project,
   operation: Operation,
   options: ComputeOperationOptions = {},
 ): OperationToolpathEnvelope | null {
+  const { project, modelRise } = selectedShapesProject(sourceProject, operation)
   const problem = bandProblem(project, operation)
   if (problem) return {
     result: { operationId: operation.id, moves: [], warnings: [{ code: 'bandBlocked', params: { reason: problem } }], bounds: null },
@@ -408,7 +410,7 @@ export function computeOperationToolpath(
   const modelTop = modelClearanceTopZ(local)
   const requiredZ = modelTop + getOperationClearance(local)
   const maxZ = local.meta.maxTravelZ
-  if (envelope.result.moves.length && modelTop > local.stock.thickness && requiredZ > maxZ) {
+  if (envelope.result.moves.length && (modelTop > local.stock.thickness || modelRise > 0) && requiredZ > maxZ) {
     envelope.result = {
       ...envelope.result,
       warnings: [...envelope.result.warnings, {
