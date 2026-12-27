@@ -490,7 +490,7 @@ export const camEs: Record<keyof typeof camEn, string> = {
   'cam.opDesc.inlay.fullDescription': 'Crea una cajera y el tapón que encaja en ella, ambos con paredes inclinadas por la misma broca en V, así que las esquinas quedan vivas. Se coloca una copia reflejada del diseño junto al original para el tapón. Pegue el tapón boca abajo en la cajera y luego corte o cepille su base.',
   'cam.opDesc.inlay.keyPoint.0': 'Funciona con líneas cerradas y formas de resta',
   'cam.opDesc.inlay.keyPoint.1': 'Añade cuatro cortes: fresa plana y broca en V para cada pieza',
-  'cam.opDesc.inlay.keyPoint.2': 'La copia va en material libre junto al diseño; muévala donde quiera',
+  'cam.opDesc.inlay.keyPoint.2': 'La copia va en material libre junto al diseño, o fuera del tablero si no hay sitio; muévala donde quiera',
   'cam.opDesc.inlay.keyPoint.3': 'Una medida cambiada en un corte se aplica a los cuatro',
   'cam.opDesc.straightInlay.title': 'Incrustación recta',
   'cam.opDesc.straightInlay.fullDescription': 'Crea una cajera y un tapón de paredes rectas, ambos con la misma fresa plana. Las esquinas interiores de la cajera quedan redondas y el tapón se redondea para coincidir. Se coloca una copia del diseño junto al original para el tapón.',

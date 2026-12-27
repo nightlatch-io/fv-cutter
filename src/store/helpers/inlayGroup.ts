@@ -37,8 +37,7 @@ type Bounds = ReturnType<typeof getFeatureGeometryBounds>
 
 /** A V-bit covers flat areas with narrow rings only, or its point leaves ridges. */
 export const INLAY_V_BIT_STEPOVER = 0.05
-/** Clear positions to try on each side of the artwork before giving up on the board. */
-const PLACEMENT_STEPS = 12
+const SLACK = 1e-6
 
 function unionBounds(all: Bounds[]): Bounds {
   return {
@@ -53,24 +52,22 @@ function unionBounds(all: Bounds[]): Bounds {
 function plugOffset(project: Project, artwork: Bounds, margin: number): { dx: number; dy: number } {
   const stock = getStockBounds(project.stock)
   const others = resolvedProjectFeatures(project).filter(({ visible }) => visible).map(getFeatureGeometryBounds)
-  const stepX = artwork.maxX - artwork.minX + 2 * margin
-  const stepY = artwork.maxY - artwork.minY + 2 * margin
+  // The cut clears `margin` around the plug, so this leaves as much again standing.
+  const apart = 2 * margin
   const free = ({ dx, dy }: { dx: number; dy: number }) => {
-    const spot = {
-      minX: artwork.minX + dx - margin, maxX: artwork.maxX + dx + margin,
-      minY: artwork.minY + dy - margin, maxY: artwork.maxY + dy + margin,
-    }
-    return spot.minX >= stock.minX && spot.maxX <= stock.maxX && spot.minY >= stock.minY && spot.maxY <= stock.maxY
-      && others.every((b) => b.minX >= spot.maxX - margin || b.maxX <= spot.minX + margin
-        || b.minY >= spot.maxY - margin || b.maxY <= spot.minY + margin)
+    const [minX, maxX, minY, maxY] = [artwork.minX + dx, artwork.maxX + dx, artwork.minY + dy, artwork.maxY + dy]
+    return minX - margin >= stock.minX && maxX + margin <= stock.maxX && minY - margin >= stock.minY && maxY + margin <= stock.maxY
+      && others.every((b) => b.minX - maxX >= apart - SLACK || minX - b.maxX >= apart - SLACK
+        || b.minY - maxY >= apart - SLACK || minY - b.maxY >= apart - SLACK)
   }
-  for (let step = 1; step <= PLACEMENT_STEPS; step += 1) {
-    for (const [x, y] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) {
-      const offset = { dx: x * step * stepX, dy: y * step * stepY }
-      if (free(offset)) return offset
-    }
-  }
-  return { dx: Math.max(stepX, stock.maxX - artwork.minX + margin), dy: 0 }
+  const besideShapes = others.flatMap((b) => [
+    { dx: b.maxX + apart - artwork.minX, dy: 0 },
+    { dx: b.minX - apart - artwork.maxX, dy: 0 },
+    { dx: 0, dy: b.maxY + apart - artwork.minY },
+    { dx: 0, dy: b.minY - apart - artwork.maxY },
+  ])
+  const nearest = besideShapes.filter(free).sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))[0]
+  return nearest ?? { dx: Math.max(stock.maxX, artwork.maxX) + apart - artwork.minX, dy: 0 }
 }
 
 /** Starting sizes that fit the board and, for a V-carve inlay, the V-bit. */

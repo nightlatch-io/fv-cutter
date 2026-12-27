@@ -94,7 +94,7 @@ export const operationDescriptions: Record<OperationDescriptionKind, OperationDe
     keyPoints: [
       'Works with closed lines and subtract shapes',
       'Adds four cuts: an end mill and a V-bit for each part',
-      'The plug copy goes on free stock beside the artwork; move it where you like',
+      'The plug copy goes on free stock beside the artwork, or off the board when there is no room; move it where you like',
       'A size changed on one cut applies to all four',
     ],
     exampleImageName: '',

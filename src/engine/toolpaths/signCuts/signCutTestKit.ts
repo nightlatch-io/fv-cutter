@@ -16,7 +16,7 @@
 
 /** Shared fixtures and a carved-surface probe for the sign cut tests. */
 
-import { defaultTool, newProject, polygonProfile, type Operation, type Point, type Project, type SketchFeature, type Tool } from '../../../types/project'
+import { defaultTool, newProject, polygonProfile, rectProfile, type Operation, type Point, type Project, type SketchFeature, type Tool } from '../../../types/project'
 import { defaultOperationForTarget } from '../../../store/helpers/operationDefaults'
 import { projectWithFeatures } from '../../../test/projectFixtures'
 import type { ToolpathMove } from '../types'
@@ -57,7 +57,7 @@ export const MILL = tool('mill', { type: 'flat_endmill', diameter: 2, vBitAngle:
 
 export function signProject(features: SketchFeature[]): Project {
   const base = newProject('sign', 'mm')
-  return projectWithFeatures({ ...base, stock: { ...base.stock, thickness: THICKNESS }, tools: [V60, V90, BALL, MILL] }, features)
+  return projectWithFeatures({ ...base, stock: { ...base.stock, profile: rectProfile(-200, -200, 600, 600), thickness: THICKNESS }, tools: [V60, V90, BALL, MILL] }, features)
 }
 
 export function signOperation(project: Project, kind: Operation['kind'], featureIds: string[], toolId: string, patch: Partial<Operation> = {}): Operation {

@@ -528,7 +528,7 @@ export const camZhCN: Record<keyof typeof camEn, string> = {
   'cam.opDesc.inlay.fullDescription': '生成一个凹槽件和与之配合的嵌件，两者的壁面都由同一把 V刀切出斜度，因此尖角保持锐利。嵌件使用放在原图旁边的镜像副本。将嵌件翻面粘入凹槽，然后锯掉或刨掉底板。',
   'cam.opDesc.inlay.keyPoint.0': '适用于闭合的线和减去形状',
   'cam.opDesc.inlay.keyPoint.1': '添加四个切割：每个部件各用一把立铣刀和一把 V刀',
-  'cam.opDesc.inlay.keyPoint.2': '副本放在图案旁的空余材料上，可随意移动',
+  'cam.opDesc.inlay.keyPoint.2': '副本放在图案旁的空余材料上，没有空间时放在板外，可随意移动',
   'cam.opDesc.inlay.keyPoint.3': '在一个切割上更改的尺寸会应用到全部四个',
   'cam.opDesc.straightInlay.title': '直壁镶嵌',
   'cam.opDesc.straightInlay.fullDescription': '用同一把平底立铣刀生成直壁的凹槽件和嵌件。凹槽件的内角为圆角，嵌件也相应倒圆。嵌件使用放在原图旁边的副本。',

@@ -70,6 +70,7 @@ export const warningsEn = {
   'warnings.inlayNeedsVBit': 'This inlay needs an enabled V-bit cut to set its wall angle',
   'warnings.inlayDepthInvalid': 'Check the inlay sizes: depths, gap and border must be greater than zero, and the plug cannot go deeper than the pocket',
   'warnings.inlayNothingToClear': 'The end mill fits nowhere in this inlay; the V-bit cuts all of it',
+  'warnings.inlayOffStock': 'This part of the inlay lies off the stock; make the stock larger or move the shape onto free stock',
   'warnings.noToolAssigned': 'No tool assigned to this operation',
   'warnings.vBitAngleRange': 'V-bit angle must be between 0 and 180 degrees',
   'warnings.maxCarveDepthPositive': 'Max carve depth must be greater than zero',

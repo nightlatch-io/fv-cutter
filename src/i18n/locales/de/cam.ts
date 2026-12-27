@@ -524,7 +524,7 @@ export const camDe: Record<keyof typeof camEn, string> = {
   'cam.opDesc.inlay.fullDescription': 'Erstellt eine Tasche und den passenden Einsatz, beide mit Wänden in der Schräge desselben V-Nutfräsers, sodass scharfe Ecken scharf bleiben. Für den Einsatz wird eine gespiegelte Kopie neben das Original gelegt. Den Einsatz kopfüber in die Tasche leimen und den Träger absägen oder abhobeln.',
   'cam.opDesc.inlay.keyPoint.0': 'Für geschlossene Linien und Abzugsformen',
   'cam.opDesc.inlay.keyPoint.1': 'Fügt vier Schnitte hinzu: Schaftfräser und V-Nutfräser für jedes Teil',
-  'cam.opDesc.inlay.keyPoint.2': 'Die Kopie liegt auf freiem Material neben dem Motiv und lässt sich verschieben',
+  'cam.opDesc.inlay.keyPoint.2': 'Die Kopie liegt auf freiem Material neben dem Motiv, ohne Platz neben dem Rohteil, und lässt sich verschieben',
   'cam.opDesc.inlay.keyPoint.3': 'Ein geändertes Maß gilt für alle vier Schnitte',
   'cam.opDesc.straightInlay.title': 'Gerade Einlage',
   'cam.opDesc.straightInlay.fullDescription': 'Erstellt eine Tasche und einen Einsatz mit geraden Wänden, beide mit demselben Schaftfräser. Innenecken der Tasche werden rund, und der Einsatz wird passend gerundet. Für den Einsatz wird eine Kopie neben das Original gelegt.',

@@ -70,6 +70,7 @@ export const warningsDe: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsVBit': 'Diese Einlage braucht einen aktivierten V-Nutfräser-Schnitt, der den Wandwinkel festlegt',
   'warnings.inlayDepthInvalid': 'Einlagenmaße prüfen: Tiefen, Abstand und Rand müssen größer als null sein, und der Einsatz darf nicht tiefer als die Tasche sein',
   'warnings.inlayNothingToClear': 'Der Schaftfräser passt nirgends in diese Einlage; der V-Nutfräser fräst alles',
+  'warnings.inlayOffStock': 'Dieses Teil der Einlage liegt außerhalb des Rohteils; Rohteil vergrößern oder die Form auf freies Material verschieben',
   'warnings.noToolAssigned': 'Dieser Operation ist kein Werkzeug zugewiesen',
   'warnings.vBitAngleRange': 'Der V-Nutfräser-Winkel muss zwischen 0 und 180 Grad liegen',
   'warnings.maxCarveDepthPositive': 'Max. Gravurtiefe muss größer als null sein',

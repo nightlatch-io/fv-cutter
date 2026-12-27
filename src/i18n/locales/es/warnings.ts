@@ -63,6 +63,7 @@ export const warningsEs: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsVBit': 'Esta incrustación necesita un corte activado con broca en V que fije el ángulo de la pared',
   'warnings.inlayDepthInvalid': 'Revise las medidas de la incrustación: profundidades, separación y borde deben ser mayores que cero, y el tapón no puede entrar más que la cajera',
   'warnings.inlayNothingToClear': 'La fresa plana no cabe en ningún punto de esta incrustación; la broca en V lo corta todo',
+  'warnings.inlayOffStock': 'Esta pieza de la incrustación queda fuera del material; agrande el material o mueva la forma a una zona libre',
   'warnings.noToolAssigned': 'No se ha asignado ninguna herramienta a esta operación',
   'warnings.vBitAngleRange': 'El ángulo de la broca en V debe estar entre 0 y 180 grados',
   'warnings.maxCarveDepthPositive': 'La profundidad máxima de grabado debe ser mayor que cero',

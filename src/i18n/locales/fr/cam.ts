@@ -490,7 +490,7 @@ export const camFr: Record<keyof typeof camEn, string> = {
   'cam.opDesc.inlay.fullDescription': 'Crée une poche et le bouchon qui s’y loge, tous deux avec des parois inclinées par la même fraise en V, les angles vifs restent donc vifs. Une copie en miroir du motif est placée à côté de l’original pour le bouchon. Collez le bouchon à l’envers dans la poche, puis sciez ou rabotez sa base.',
   'cam.opDesc.inlay.keyPoint.0': 'Fonctionne avec des lignes fermées et des formes de soustraction',
   'cam.opDesc.inlay.keyPoint.1': 'Ajoute quatre coupes : fraise plate et fraise en V pour chaque pièce',
-  'cam.opDesc.inlay.keyPoint.2': 'La copie va sur du brut libre à côté du motif ; déplacez-la où vous voulez',
+  'cam.opDesc.inlay.keyPoint.2': 'La copie va sur du brut libre à côté du motif, ou hors du brut s’il n’y a pas la place ; déplacez-la où vous voulez',
   'cam.opDesc.inlay.keyPoint.3': 'Une dimension modifiée sur une coupe s’applique aux quatre',
   'cam.opDesc.straightInlay.title': 'Incrustation droite',
   'cam.opDesc.straightInlay.fullDescription': 'Crée une poche et un bouchon à parois droites, tous deux avec la même fraise plate. Les angles intérieurs de la poche sont arrondis et le bouchon est arrondi de la même façon. Une copie du motif est placée à côté de l’original pour le bouchon.',

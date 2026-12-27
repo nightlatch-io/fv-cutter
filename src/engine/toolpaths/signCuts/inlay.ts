@@ -35,7 +35,7 @@
 import ClipperLib from 'clipper-lib'
 import { createDefinitionForFeatureWithId, createFeatureInstance } from '../../../store/helpers/featureDefinitions'
 import { findOperationTool } from '../../../toolPolicy'
-import { polygonProfile, type InlaySettings, type Operation, type Point, type Project, type SketchFeature, type Tool } from '../../../types/project'
+import { getStockBounds, polygonProfile, type InlaySettings, type Operation, type Point, type Project, type SketchFeature, type Tool } from '../../../types/project'
 import { applyContourDirection, checkMaxCutDepthWarning, DEFAULT_CLIPPER_SCALE, fromClipperPath, getOperationSafeZ, normalizeToolForProject, toClipperPath } from '../geometry'
 import { appendClampBlockedWarnings, clampKeepOutPaths, clampsBlockingArea, differenceClipperPaths } from '../modelProtection'
 import { offsetPaths, pushRapidAndPlunge, retractToSafe } from '../pocket'
@@ -89,6 +89,8 @@ interface Plan {
   tool: NormalizedTool
   topZ: number
   area: ClipperPath[]
+  /** What the cut reports whichever cutter makes it. */
+  notices: ToolpathWarning[]
 }
 
 type Planned<T> = { value: T } | { warning: ToolpathWarning }
@@ -117,7 +119,11 @@ function planInlay(project: Project, operation: Operation): Planned<Plan> {
   const topZ = Math.max(...shapes.map((shape) => shape.topZ))
   const depth = settings.part === 'pocket' ? pocketDepth : style === 'straight' ? plugDepth : plugDepth + surfaceGap
   if (topZ - depth < -SIZE_SLACK) return { warning: { code: 'signCutTooDeep', params: { depth: depth.toFixed(2) } } }
-  return { value: { settings, tool, topZ, area } }
+  const { minX, maxX, minY, maxY } = getStockBounds(project.stock)
+  const offStock = shapes.some(({ points }) => points.some(({ x, y }) => (
+    x < minX - SIZE_SLACK || x > maxX + SIZE_SLACK || y < minY - SIZE_SLACK || y > maxY + SIZE_SLACK
+  )))
+  return { value: { settings, tool, topZ, area, notices: offStock ? [{ code: 'inlayOffStock' }] : [] } }
 }
 
 function planVCarve(project: Project, operation: Operation, { settings, tool, topZ, area }: Plan): Planned<VCarveInlay> {
@@ -225,21 +231,22 @@ interface InlayCuts {
 export function inlayCuts(project: Project, operation: Operation): InlayCuts | null {
   const planned = planInlay(project, operation)
   if ('warning' in planned || !isEndMill(planned.value.tool)) return null
-  const { settings, tool, topZ, area } = planned.value
+  const { settings, tool, topZ, area, notices } = planned.value
+  const nothing: InlayCuts = { cuts: [], warnings: [...notices, { code: 'inlayNothingToClear' }] }
   if (settings.style === 'v_carve') {
     const carve = planVCarve(project, operation, planned.value)
     if ('warning' in carve) return null
     const floor = millable(project, flatFloor(project, carve.value), tool.radius)
-    if (floor.length === 0) return { cuts: [], warnings: [{ code: 'inlayNothingToClear' }] }
-    return { cuts: [pocketCut(project, operation, floor, topZ, topZ - carve.value.depth)], warnings: [] }
+    if (floor.length === 0) return nothing
+    return { cuts: [pocketCut(project, operation, floor, topZ, topZ - carve.value.depth)], warnings: notices }
   }
 
   const mate = siblingTool(project, operation, (other, candidate) => isEndMill(candidate) && other.inlay?.part !== settings.part) ?? tool
   const [pocketTool, plugTool] = settings.part === 'pocket' ? [tool, mate] : [mate, tool]
   const outline = matchedOutline(project, area, pocketTool.radius, plugTool.radius)
-  if (outline.length === 0) return { cuts: [], warnings: [{ code: 'inlayNothingToClear' }] }
+  if (outline.length === 0) return nothing
   if (settings.part === 'pocket') {
-    return { cuts: [pocketCut(project, operation, outline, topZ, topZ - settings.pocketDepth)], warnings: [] }
+    return { cuts: [pocketCut(project, operation, outline, topZ, topZ - settings.pocketDepth)], warnings: notices }
   }
   const regions = regionsForPaths(offsetArea(project, outline, -settings.fitGap))
   const bottomZ = Math.max(0, topZ - settings.plugDepth)
@@ -250,7 +257,7 @@ export function inlayCuts(project: Project, operation: Operation): InlayCuts | n
     ...(holes.length > 0 ? [derivedCut(project, operation, 'edge_route_inside', holes, topZ, bottomZ)] : []),
     ...(outers.length > 0 ? [derivedCut(project, operation, 'edge_route_outside', outers, topZ, bottomZ)] : []),
   ]
-  return { cuts, warnings: cuts.length > 0 ? [] : [{ code: 'inlayNothingToClear' }] }
+  return cuts.length > 0 ? { cuts, warnings: notices } : nothing
 }
 
 /** Rings that reach from the wall to the area the end mill cleared. */
@@ -298,7 +305,7 @@ export function generateInlayToolpath(project: Project, operation: Operation): T
   const stepover = operation.stepover * tool.diameter
   if (!(stepover > 0)) return refusal(operation, { code: 'contourSpacingPositive' })
 
-  const warnings: ToolpathWarning[] = []
+  const warnings: ToolpathWarning[] = [...planned.value.notices]
   const depthWarning = checkMaxCutDepthWarning(tool, depth)
   if (depthWarning) warnings.push(depthWarning)
   const clamps = { z: topZ - depth, expansion: tool.radius }

@@ -74,6 +74,11 @@ const inlayOf = (operation: Operation) => {
     assert(moves.length > 0, `${operation.name} cuts: ${JSON.stringify(warnings)}`)
   }
 
+  const offBoard = (board: Project) => board.operations.map((operation) => computeOperationToolpath(board, operation)!.result.warnings.some(({ code }) => code === 'inlayOffStock'))
+  assert(!offBoard(project).some(Boolean), 'an inlay on the board has nothing to report')
+  const narrow = { ...project, stock: { ...project.stock, profile: { ...project.stock.profile, ...shape('s', rect(0, 0, 60, 100), 'add').sketch.profile } } }
+  assert(offBoard(narrow).join() === 'false,false,true,true', `only the plug cuts say that they miss the board: ${offBoard(narrow).join()}`)
+
   store().undo()
   assert(store().project.operations.length === 0 && store().project.features.length === 1, 'one undo removes the inlay')
 }
@@ -116,6 +121,18 @@ const inlayOf = (operation: Operation) => {
   assert(chamfer && (chamfer.chamferWidth ?? 0) > 0 && chamfer.name === 'Chamfer', 'a chamfer starts with a width and a plain name')
   store().updateOperation(chamfer.id, { kind: 'inlay' })
   assert(store().project.operations.find((operation) => operation.id === id)?.kind === 'chamfer', 'an operation cannot turn into half an inlay')
+}
+
+{
+  const sized = open()
+  const crowded = signProject([shape('ell', ELL, 'line'), shape('post', rect(82, 0, 4, 100), 'line')])
+  useProjectStore.setState({ project: { ...crowded, stock: sized.stock } })
+  store().addInlay(target('ell'), 'v_carve')
+  const { features, operations } = resolveProject(store().project)
+  const [post, plug] = [features[1], features[2]].map(getFeatureGeometryBounds)
+  const { margin } = inlayOf(operations[0])
+  near(plug.minX, post.maxX + 2 * margin, 1e-6, 'the plug takes the nearest free spot')
+  assert(plug.minX - post.maxX >= margin || post.minX - plug.maxX >= margin, 'the area cleared around the plug keeps off other shapes')
 }
 
 for (const [operation, closed] of [['add', true], ['line', false]] as const) {

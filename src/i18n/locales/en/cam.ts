@@ -527,7 +527,7 @@ export const camEn = {
   'cam.opDesc.inlay.fullDescription': 'This makes a pocket and the plug that fits into it, both with walls sloped by the same V-bit, so sharp corners stay sharp. A mirrored copy of the artwork is placed beside the original for the plug. Glue the plug upside down into the pocket, then saw or plane off its base.',
   'cam.opDesc.inlay.keyPoint.0': 'Works with closed lines and subtract shapes',
   'cam.opDesc.inlay.keyPoint.1': 'Adds four cuts: an end mill and a V-bit for each part',
-  'cam.opDesc.inlay.keyPoint.2': 'The plug copy goes on free stock beside the artwork; move it where you like',
+  'cam.opDesc.inlay.keyPoint.2': 'The plug copy goes on free stock beside the artwork, or off the board when there is no room; move it where you like',
   'cam.opDesc.inlay.keyPoint.3': 'A size changed on one cut applies to all four',
   'cam.opDesc.straightInlay.title': 'Straight inlay',
   'cam.opDesc.straightInlay.fullDescription': 'This makes a pocket and a plug with straight walls, both with the same end mill. Inside corners of the pocket come out round, and the plug is rounded to match. A copy of the artwork is placed beside the original for the plug.',

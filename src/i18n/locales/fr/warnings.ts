@@ -63,6 +63,7 @@ export const warningsFr: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsVBit': 'Cette incrustation nécessite une coupe active à la fraise en V pour fixer l’angle de la paroi',
   'warnings.inlayDepthInvalid': 'Vérifiez les dimensions de l’incrustation : profondeurs, écart et bordure doivent être supérieurs à zéro, et le bouchon ne peut pas descendre plus bas que la poche',
   'warnings.inlayNothingToClear': 'La fraise plate n’entre nulle part dans cette incrustation ; la fraise en V usine tout',
+  'warnings.inlayOffStock': 'Cette pièce de l’incrustation se trouve hors du brut ; agrandissez le brut ou déplacez la forme sur une zone libre',
   'warnings.noToolAssigned': 'Aucun outil n’est affecté à cette opération',
   'warnings.vBitAngleRange': 'L’angle de fraise en V doit être compris entre 0 et 180 degrés',
   'warnings.maxCarveDepthPositive': 'La profondeur maximale de gravure doit être supérieure à zéro',

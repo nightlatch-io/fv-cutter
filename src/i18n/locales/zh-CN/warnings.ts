@@ -67,6 +67,7 @@ export const warningsZhCN: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsVBit': '此镶嵌需要一个已启用的 V刀切割来确定壁面角度',
   'warnings.inlayDepthInvalid': '请检查镶嵌尺寸：深度、间隙和边距必须大于零，且嵌件不能比凹槽件更深',
   'warnings.inlayNothingToClear': '平底立铣刀无法进入此镶嵌的任何位置；全部由 V刀切割',
+  'warnings.inlayOffStock': '镶嵌的这个部件位于毛坯之外；请加大毛坯或将形状移到空余位置',
   'warnings.noToolAssigned': '此加工操作未指定刀具',
   'warnings.vBitAngleRange': 'V刀角度必须在 0 到 180 度之间',
   'warnings.maxCarveDepthPositive': '最大雕刻深度必须大于零',
