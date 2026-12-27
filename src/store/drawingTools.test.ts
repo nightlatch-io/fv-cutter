@@ -23,7 +23,7 @@ import { defaultDesignSvgExportOptions } from '../engine/designPrint/types'
 import { mergeCamjFolders } from '../import/camj'
 import { countForSpacing, planFeatureDistribution } from '../sketch/featureDistribution'
 import { checkOutlines, repairOutlines } from '../sketch/outlineCheck'
-import { polygonProfile, rectProfile, type Project } from '../types/project'
+import { newProject, polygonProfile, rectProfile, type Project } from '../types/project'
 import { convertProjectUnits } from '../utils/units'
 import { activateLayer, addGuideline, addLayer, moveGuideline, moveToLayer, removeLayer, updateLayer } from './helpers/drawingLayers'
 import { applyOutlineRepair, reshapeFeatures } from './helpers/outlineEdits'
@@ -158,5 +158,20 @@ const plan = planFeatureDistribution({
 })
 assert.ok(plan.ok)
 assert.equal(plan.placements.length + 1, 7)
+
+// ── A drawn shape starts at the surface of the board, however thick it is ─
+for (const [units, thickness] of [['mm', 18], ['mm', 40], ['inch', 1.5]] as const) {
+  store().createNewProject()
+  const blank = newProject('board', units)
+  useProjectStore.setState({ project: { ...blank, stock: { ...blank.stock, thickness } } })
+  store().startAddStarPlacement()
+  store().setPendingAddAnchor({ x: 4, y: 4 })
+  store().placePendingNgonAt({ x: 6, y: 4 })
+  store().startAddRectPlacement()
+  store().setPendingAddAnchor({ x: 1, y: 1 })
+  store().placePendingAddAt({ x: 3, y: 3 })
+  store().cancelPendingAdd()
+  assert.deepEqual(project().features.map(({ z_top }) => z_top), [thickness, thickness], `${thickness} ${units}: from the surface down`)
+}
 
 console.log('drawingTools: OK')

@@ -1387,7 +1387,7 @@ test.describe('CAM operation browser smoke', () => {
 
     // The rest sit behind one labelled disclosure, collapsed until asked for.
     const unavailableToggle = ui.operations.addMenuUnavailableToggle(app.page)
-    await expect(unavailableToggle).toHaveText('Not available for this selection (7)')
+    await expect(unavailableToggle).toHaveText('Not available for this selection (11)')
     await expect(unavailableToggle).toHaveAttribute('aria-expanded', 'false')
     await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(0)
 
@@ -1400,11 +1400,15 @@ test.describe('CAM operation browser smoke', () => {
       'Flat-bottom V-carve',
       'Edge in',
       'Drill',
+      'Chamfer',
+      'Fluting',
+      'V-carve inlay',
+      'Straight inlay',
       'Plasma through-cut',
     ])
     // Expanding shows today's rows unchanged: an inline reason each, and the
     // add control still disabled.
-    await expect(unavailable.locator('.cam-operation-hint')).toHaveCount(7)
+    await expect(unavailable.locator('.cam-operation-hint')).toHaveCount(11)
     const drillRow = unavailable.filter({
       has: app.page.locator('.cam-operation-label', { hasText: 'Drill' }),
     })
@@ -1417,7 +1421,7 @@ test.describe('CAM operation browser smoke', () => {
     await ui.operations.headerAddButton(app.page).click()
     await expect(ui.operations.addMenu(app.page)).toBeVisible()
 
-    // One precondition message, not eleven variants of it, and no operation
+    // One precondition message, not one variant per row of it, and no operation
     // row until the user asks for one.
     const hints = ui.operations.addMenu(app.page).locator('.cam-operation-hint')
     await expect(hints).toHaveCount(1)
@@ -1426,11 +1430,12 @@ test.describe('CAM operation browser smoke', () => {
     await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(0)
 
     const unavailableToggle = ui.operations.addMenuUnavailableToggle(app.page)
-    await expect(unavailableToggle).toHaveText('Not available for this selection (13)')
+    await expect(unavailableToggle).toHaveText('Not available for this selection (17)')
     await unavailableToggle.click()
-    await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(13)
+    await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(17)
     await expect(ui.operations.addMenuRowLabels(ui.operations.addMenuUnavailableRows(app.page))).toHaveText([
       'Pocket', 'V-carve offset', 'V-carve medial', 'Flat-bottom V-carve', 'Edge in', 'Edge out', 'Surface', 'Engrave', 'Drill',
+      'Chamfer', 'Fluting', 'V-carve inlay', 'Straight inlay',
       '3D surface rough', '3D surface cleanup', '3D surface finish', 'Plasma through-cut',
     ])
 
