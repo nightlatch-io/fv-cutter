@@ -69,6 +69,7 @@ export const warningsZhCN: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsBorder': '嵌件边界设为已绘制的形状，但所选形状中没有一个包围其他形状；请同时选择边界形状',
   'warnings.inlayNothingToClear': '平底立铣刀无法进入此镶嵌的任何位置；全部由 V刀切割',
   'warnings.inlayOffStock': '镶嵌的这个部件位于毛坯之外；请加大毛坯或将形状移到空余位置',
+  'warnings.projectionNeedsModel': '此切割会跟随三维模型，但项目中没有可见的三维模型',
   'warnings.noToolAssigned': '此加工操作未指定刀具',
   'warnings.vBitAngleRange': 'V刀角度必须在 0 到 180 度之间',
   'warnings.maxCarveDepthPositive': '最大雕刻深度必须大于零',

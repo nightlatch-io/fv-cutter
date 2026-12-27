@@ -429,7 +429,9 @@ function signCutRows(operation: Operation, tool: NormalizedTool | null, units: U
       { label: translate('cam.flute.ramp'), value: translate(fluteRampKey(operation)) },
       ...(operation.fluteRamp === 'full' ? [] : [{
         label: translate('cam.flute.rampLength'),
-        value: `${formatNumber(operation.fluteRampPercent ?? DEFAULT_FLUTE_RAMP_PERCENT, 0)}%`,
+        value: (operation.fluteRampDistance ?? 0) > 0
+          ? lengthWithUnits(operation.fluteRampDistance!, units)
+          : `${formatNumber(operation.fluteRampPercent ?? DEFAULT_FLUTE_RAMP_PERCENT, 0)}%`,
       }]),
     ]
   }
@@ -449,6 +451,7 @@ function signCutRows(operation: Operation, tool: NormalizedTool | null, units: U
     length('cam.inlay.pocketDepth', pocketDepth),
     length(style === 'v_carve' ? 'cam.inlay.plugDepth' : 'cam.inlay.plugCutDepth', plugDepth),
     style === 'v_carve' ? length('cam.inlay.surfaceGap', surfaceGap) : length('cam.inlay.fitGap', fitGap),
+    ...(style === 'straight' && (inlay.stepDepth ?? 0) > 0 ? [length('cam.inlay.stepDepth', inlay.stepDepth!), length('cam.inlay.stepWidth', inlay.stepWidth ?? 0)] : []),
   ]
 }
 

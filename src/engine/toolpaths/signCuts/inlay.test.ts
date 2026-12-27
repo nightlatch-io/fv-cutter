@@ -112,6 +112,57 @@ for (const mill of [true, false]) {
   }
 }
 {
+  // The insert goes in from the back: its face fits the hole and its shelf does not.
+  const cuts = inlay({ style: 'straight', pocketDepth: THICKNESS, plugDepth: 12, hole: true, gapOn: 'pocket', stepDepth: 5, stepWidth: 3 })
+  assert(codes(cuts.pocket).length === 0 && codes(cuts.plug).length === 0, `stepped: no warnings, got ${codes(cuts.pocket)} ${codes(cuts.plug)}`)
+  const board = (x: number, y: number) => surfaceAt(cuts.pocket, { x, y })
+  const plug = (x: number, y: number) => surfaceAt(cuts.plug, { x: MIRROR - x, y })
+  near(board(41, 48), 0, 0.001, 'the hole goes through at its outline')
+  near(board(60, 48), THICKNESS, 0.001, 'the middle of the hole drops out in one piece')
+  assert(board(39.95, 48) < 0.01 && board(39.85, 48) > THICKNESS - 0.01, 'the play is taken from the hole')
+  near(plug(40.05, 48), THICKNESS, 0.001, 'the face keeps its size')
+  near(plug(39.5, 48), THICKNESS - 5, 0.001, 'the shelf lies below the face')
+  near(plug(37.1, 48), THICKNESS - 5, 0.001, 'the shelf has its width')
+  near(plug(36.5, 48), THICKNESS - 12, 0.001, 'the plug is cut out around the shelf')
+  near(plug(35.1, 48), THICKNESS - 12, 0.001, 'the cut around the shelf is as wide as the cutter')
+}
+{
+  // A 12 mm end mill clears what it reaches and the 3 mm one makes the corners and the stem's walls.
+  const big = { ...MILL, id: 'big', diameter: 12 }
+  const project = signProject([shape('art', ART, 'line')])
+  project.tools.push(big)
+  const add = (toolId: string) => {
+    const operation = signOperation(project, 'inlay', ['art'], toolId, { id: `pocket-${toolId}`, stepover: 0.4, inlay: { ...SETTINGS, style: 'straight' } })
+    project.operations.push(operation)
+    return operation
+  }
+  const operations = [add(MILL.id), add('big')]
+  const [small, large] = operations.map((operation) => computeOperationToolpath(project, operation)!.result)
+  const cuts = [{ cutter: big, moves: large.moves }, { cutter: MILL, moves: small.moves }]
+  assert(small.warnings.length === 0 && large.warnings.length === 0, 'two cutters: no warnings')
+  const alone = computeOperationToolpath({ ...project, operations: [operations[0]] }, operations[0])!.result
+  const deep = (cut: typeof cuts, x: number, y: number) => surfaceAt(cut, { x, y }) < THICKNESS - 4.9
+  for (let x = 39.1; x < 81; x += 0.43) for (let y = 39.1; y < 81; y += 0.43) {
+    assert(deep(cuts, x, y) === deep([{ cutter: MILL, moves: alone.moves }], x, y), `two cutters leave the same pocket at ${x.toFixed(2)}, ${y.toFixed(2)}`)
+  }
+  const length = (moves: typeof small.moves) => moves.reduce((sum, { kind, from, to }) => sum + (kind === 'cut' ? Math.hypot(to.x - from.x, to.y - from.y) : 0), 0)
+  assert(length(small.moves) < length(alone.moves) * 0.7, 'the small cutter has less to do')
+}
+{
+  // The model is a mesa: 18 high in the middle, 10 at the rim.
+  const model = mesaModelFeature({ span: 120, topZ: 18, baseZ: 10, topHalf: 30 })
+  const board = signProject([model, shape('line', [{ x: 40, y: 60 }, { x: 80, y: 60 }], 'line', false), shape('art', rect(50, 50, 10, 10), 'line')])
+  const flute = signOperation(board, 'fluting', ['line'], 'ball', { carveDepth: 2, fluteRamp: 'full', fluteRampShape: 'linear', projectOntoModel: true })
+  const cut = computeOperationToolpath(board, flute)!.result
+  const lowest = Math.min(...cut.moves.map(({ to }) => to.z))
+  near(lowest, 16, 0.02, 'a projected flute is as deep below the model as below a flat board')
+  const pocket = signOperation(board, 'inlay', ['art'], 'mill', { projectOntoModel: true, inlay: { ...SETTINGS, style: 'straight', pocketDepth: 3 } })
+  near(Math.min(...computeOperationToolpath(board, pocket)!.result.moves.map(({ to }) => to.z)), 15, 0.02, 'so is a projected inlay')
+  const flat = signProject([shape('line', [{ x: 40, y: 60 }, { x: 80, y: 60 }], 'line', false)])
+  const refused = computeOperationToolpath(flat, { ...flute, setupId: flat.activeSetupId })!.result
+  assert(refused.moves.length === 0 && refused.warnings.some(({ code }) => code === 'projectionNeedsModel'), 'a projected cut needs a model')
+}
+{
   const ring = [shape('a', rect(40, 40, 40, 40), 'line'), shape('b', rect(52, 52, 16, 16), 'line')]
   const cuts = inlay({}, { art: ring })
   near(surfaceAt(cuts.pocket, { x: 60, y: 60 }), THICKNESS, 0.001, 'the middle of a letter O stays standing')

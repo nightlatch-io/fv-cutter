@@ -38,17 +38,17 @@ interface FluteShape {
   depth: number
 }
 
-/** Depth at a distance along the line. */
+/** Depth at a distance along the line. The smooth ramp is the parabola that Aspire uses. */
 function depthAt({ ramp, smooth, length, rampLength, depth }: FluteShape, distance: number): number {
   const fromEnd = ramp === 'start_end' ? Math.min(distance, length - distance) : distance
   const share = rampLength > 0 ? Math.min(1, Math.max(0, fromEnd / rampLength)) : 1
-  return depth * (smooth ? Math.sin((share * Math.PI) / 2) : share)
+  return depth * (smooth ? share * (2 - share) : share)
 }
 
 /** Distance along the start ramp where the flute reaches a depth. */
 function distanceAt({ smooth, rampLength, depth }: FluteShape, target: number): number {
   const share = Math.min(1, target / depth)
-  return rampLength * (smooth ? (Math.asin(share) * 2) / Math.PI : share)
+  return rampLength * (smooth ? 1 - Math.sqrt(1 - share) : share)
 }
 
 function measured(points: readonly Point[]): number[] {
@@ -110,11 +110,12 @@ export function generateFlutingToolpath(project: Project, operation: Operation):
 
   const ramp = operation.fluteRamp ?? 'start_end'
   const percent = ramp === 'full' ? 100 : Math.min(100, Math.max(0, operation.fluteRampPercent ?? DEFAULT_FLUTE_RAMP_PERCENT))
+  const rampDistance = ramp === 'full' ? 0 : operation.fluteRampDistance ?? 0
   const levels = vcarvePassDepths(depth, operation.stepdown)
   const safeZ = getOperationSafeZ(project)
   const moves: ToolpathMove[] = []
   let position: ToolpathPoint | null = null
-  const ordered = greedyNearestNeighbor(lines, {
+  const ordered = operation.useSelectionOrder ? lines : greedyNearestNeighbor(lines, {
     positionOf: ({ points }) => points[0],
     exitOf: ({ points }) => points[points.length - 1],
     start: { x: 0, y: 0 },
@@ -130,9 +131,10 @@ export function generateFlutingToolpath(project: Project, operation: Operation):
     const distances = measured(points)
     const length = distances[distances.length - 1]
     if (!(length > SIZE_SLACK)) continue
+    const longestRamp = ramp === 'start_end' ? length / 2 : length
     const shape: FluteShape = {
       ramp, smooth: operation.fluteRampShape !== 'linear', length, depth,
-      rampLength: ((ramp === 'start_end' ? length / 2 : length) * percent) / 100,
+      rampLength: rampDistance > 0 ? Math.min(rampDistance, longestRamp) : (longestRamp * percent) / 100,
     }
     for (const [index, level] of levels.entries()) {
       const route = flutePass(points, distances, shape, level, levels[index - 1] ?? 0, topZ)

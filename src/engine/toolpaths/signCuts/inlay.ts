@@ -26,7 +26,10 @@
  *
  * Straight style. Both parts are cut with an end mill, whose radius rounds the
  * pocket's inside corners and the plug's. Both are cut from one outline with
- * all those corners already rounded, so they match.
+ * all those corners already rounded, so they match. The pocket can be cut out as
+ * a hole, and the plug can keep a shelf below its face that stops it from
+ * passing through that hole. When two cuts of the pocket use different end
+ * mills, the smallest makes the wall and only clears what the larger leaves.
  *
  * An end mill's work is an ordinary pocket or edge route on derived shapes
  * (`inlayCuts`); only the V-bit's walls are generated here.
@@ -58,6 +61,14 @@ export function inlaySiblings(project: Project, operation: Operation): Operation
   const groupId = operation.inlay?.groupId
   return project.operations.filter((other) => other.id !== operation.id && other.enabled
     && other.kind === 'inlay' && other.inlay?.groupId === groupId)
+}
+
+/** The end mills of one part of the inlay, smallest first. */
+function partMills(project: Project, operation: Operation, part: InlaySettings['part']): NormalizedTool[] {
+  return inlaySiblings(project, operation).flatMap((other) => {
+    const tool = other.inlay?.part === part ? findOperationTool(project, other) : null
+    return tool && isEndMill(tool) ? [normalizeToolForProject(tool, project)] : []
+  }).sort((a, b) => a.radius - b.radius)
 }
 
 function siblingTool(project: Project, operation: Operation, fits: (other: Operation, tool: Tool) => boolean): NormalizedTool | null {
@@ -123,8 +134,9 @@ function planInlay(project: Project, operation: Operation): Planned<Plan> {
   if (!isEndMill(tool) && !(isVBit(tool) && settings.style === 'v_carve')) return { warning: { code: 'inlayNeedsTool' } }
   if (!(tool.diameter > 0)) return { warning: { code: 'toolDiameterPositive' } }
   const { style, pocketDepth, plugDepth, surfaceGap, margin, fitGap } = settings
+  const { stepDepth = 0, stepWidth = 0 } = settings
   const valid = pocketDepth > 0 && plugDepth > 0 && (style === 'straight'
-    ? fitGap >= 0
+    ? fitGap >= 0 && stepWidth >= 0 && stepDepth >= 0 && stepDepth < plugDepth
     : plugDepth <= pocketDepth + SIZE_SLACK && surfaceGap > 0 && (margin > 0 || settings.plugBorder === 'drawn'))
   if (!valid) return { warning: { code: 'inlayDepthInvalid' } }
   const shapes = signShapes(project, operation).filter(({ closed }) => closed)
@@ -266,6 +278,22 @@ function matchedOutline(project: Project, area: ClipperPath[], pocketRadius: num
   return outline
 }
 
+/** What one of a straight pocket's end mills has to clear, given the others: nothing, or one area. */
+function pocketShare(project: Project, operation: Operation, cavity: ClipperPath[], radius: number): ClipperPath[][] {
+  const others = partMills(project, operation, 'pocket').map((tool) => tool.radius)
+  const smaller = others.some((other) => other < radius - SIZE_SLACK)
+  const larger = others.filter((other) => other > radius + SIZE_SLACK)
+  const own = smaller ? millable(project, cavity, radius) : cavity
+  if (larger.length === 0 || own.length === 0) return own.length > 0 ? [own] : []
+  const cleared = millable(project, cavity, Math.min(...larger))
+  const left = tidyArea(differenceClipperPaths(own, cleared), outlineTolerance(project))
+  if (left.length === 0) return []
+  // Room for the cutter to work from the cleared side.
+  const beyond = differenceClipperPaths(own, offsetArea(project, left, 2.1 * radius))
+  const share = tidyArea(differenceClipperPaths(own, beyond), outlineTolerance(project))
+  return share.length > 0 ? [share] : []
+}
+
 interface InlayCuts {
   cuts: { project: Project; operation: Operation }[]
   warnings: ToolpathWarning[]
@@ -285,23 +313,50 @@ export function inlayCuts(project: Project, operation: Operation): InlayCuts | n
     return { cuts: [pocketCut(project, operation, floor, topZ, topZ - carve.value.depth)], warnings: notices }
   }
 
-  const mate = siblingTool(project, operation, (other, candidate) => isEndMill(candidate) && other.inlay?.part !== settings.part) ?? tool
-  const [pocketTool, plugTool] = settings.part === 'pocket' ? [tool, mate] : [mate, tool]
-  const outline = matchedOutline(project, area, pocketTool.radius, plugTool.radius)
+  const mate = settings.part === 'pocket' ? 'plug' : 'pocket'
+  const own = Math.min(tool.radius, ...partMills(project, operation, settings.part).map(({ radius }) => radius))
+  const other = partMills(project, operation, mate)[0]?.radius ?? own
+  const outline = settings.part === 'pocket' ? matchedOutline(project, area, own, other) : matchedOutline(project, area, other, own)
   if (outline.length === 0) return nothing
   if (settings.part === 'pocket') {
-    return { cuts: [pocketCut(project, operation, outline, topZ, topZ - settings.pocketDepth)], warnings: notices }
+    const cavity = offsetArea(project, outline, settings.gapOn === 'pocket' ? settings.fitGap : 0)
+    const bottomZ = topZ - settings.pocketDepth
+    const cuts = settings.hole
+      ? outlineCuts(project, operation, cavity, 'hole', topZ, bottomZ)
+      : pocketShare(project, operation, cavity, tool.radius).map((share) => pocketCut(project, operation, share, topZ, bottomZ))
+    return cuts.length > 0 ? { cuts, warnings: notices } : nothing
   }
-  const regions = regionsForPaths(offsetArea(project, outline, -settings.fitGap))
+  const face = offsetArea(project, outline, settings.gapOn === 'pocket' ? 0 : -settings.fitGap)
+  const { stepDepth = 0, stepWidth = 0 } = settings
   const bottomZ = Math.max(0, topZ - settings.plugDepth)
-  const holes = regions.flatMap(({ islands }) => islands.map((points): CutShape => ({ operation: 'subtract', points })))
-  const outers = regions.map(({ outer }): CutShape => ({ operation: 'add', points: outer }))
+  if (!(stepDepth > 0 && stepWidth > 0)) {
+    const cuts = outlineCuts(project, operation, face, 'part', topZ, bottomZ)
+    return cuts.length > 0 ? { cuts, warnings: notices } : nothing
+  }
+  if (face.length === 0) return nothing
+  // Clear the shelf and the path of the cut that follows it, then cut the plug out around the shelf.
+  const shelf = offsetArea(project, face, stepWidth)
+  const lowered = differenceClipperPaths(offsetArea(project, shelf, tool.diameter * 1.02), face)
+  const shelfZ = topZ - stepDepth
+  return {
+    cuts: [pocketCut(project, operation, lowered, topZ, shelfZ), ...outlineCuts(project, operation, shelf, 'part', shelfZ, bottomZ)],
+    warnings: notices,
+  }
+}
+
+/** Cuts an area loose along its outlines, as a part to keep or as a hole. */
+function outlineCuts(project: Project, operation: Operation, area: ClipperPath[], keep: 'part' | 'hole', topZ: number, bottomZ: number): InlayCuts['cuts'] {
+  const regions = regionsForPaths(area)
+  const outers = regions.map(({ outer }) => outer)
+  const islands = regions.flatMap((region) => region.islands)
+  const [inside, outside] = keep === 'part' ? [islands, outers] : [outers, islands]
+  const shapes = (role: CutShape['operation'], outlines: Point[][]) => outlines.map((points): CutShape => ({ operation: role, points }))
   const cuts = [
-    // Holes first, while the plug is still held by its board.
-    ...(holes.length > 0 ? [derivedCut(project, operation, 'edge_route_inside', holes, topZ, bottomZ)] : []),
-    ...(outers.length > 0 ? [derivedCut(project, operation, 'edge_route_outside', outers, topZ, bottomZ)] : []),
+    ...(inside.length > 0 ? [derivedCut(project, operation, 'edge_route_inside', shapes('subtract', inside), topZ, bottomZ)] : []),
+    ...(outside.length > 0 ? [derivedCut(project, operation, 'edge_route_outside', shapes('add', outside), topZ, bottomZ)] : []),
   ]
-  return cuts.length > 0 ? { cuts, warnings: notices } : nothing
+  // The islands first, while the board still holds everything around them.
+  return keep === 'part' ? cuts : cuts.reverse()
 }
 
 /** Rings that reach from the wall to the area the end mill cleared. */

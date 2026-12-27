@@ -72,6 +72,7 @@ export const warningsEn = {
   'warnings.inlayNeedsBorder': 'The plug’s border is set to a drawn shape, but no selected shape surrounds the others; select the border shape too',
   'warnings.inlayNothingToClear': 'The end mill fits nowhere in this inlay; the V-bit cuts all of it',
   'warnings.inlayOffStock': 'This part of the inlay lies off the stock; make the stock larger or move the shape onto free stock',
+  'warnings.projectionNeedsModel': 'This cut follows the 3D model, but the project has no visible 3D model',
   'warnings.noToolAssigned': 'No tool assigned to this operation',
   'warnings.vBitAngleRange': 'V-bit angle must be between 0 and 180 degrees',
   'warnings.maxCarveDepthPositive': 'Max carve depth must be greater than zero',

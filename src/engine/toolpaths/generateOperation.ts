@@ -82,6 +82,7 @@ import { generateVCarveToolpath } from './vcarve'
 import { generateChamferToolpath } from './signCuts/chamfer'
 import { generateFlutingToolpath } from './signCuts/fluting'
 import { generateInlayToolpath, inlayCuts } from './signCuts/inlay'
+import { projectOntoModel } from './signCuts/modelProjection'
 import type { ToolpathResult } from './types'
 import type { ToolpathWarning } from './warningCodes'
 import type { Operation, Project } from '../../types/project'
@@ -501,7 +502,8 @@ function computeTopDownToolpath(
     const envelopes = shares.cuts.flatMap((share) => computeTopDownToolpath(share.project, share.operation, options) ?? [])
     const merge = (parts: ToolpathResult[]): ToolpathResult => {
       const merged = mergeToolpathResults(operation.id, parts)
-      return { ...merged, warnings: [...shares.warnings, ...merged.warnings] }
+      const projected = projectOntoModel(project, operation, { ...merged, warnings: [...shares.warnings, ...merged.warnings] })
+      return operation.projectOntoModel ? optimizeLinearMoves(projected) : projected
     }
     return {
       result: merge(envelopes.map(({ result }) => result)),
@@ -563,9 +565,9 @@ function computeTopDownToolpath(
   } else if (operation.kind === 'chamfer') {
     result = applyClampWarnings(project, optimizeAndCapture(generateChamferToolpath(project, operation)), operation)
   } else if (operation.kind === 'fluting') {
-    result = applyClampWarnings(project, optimizeAndCapture(generateFlutingToolpath(project, operation)), operation)
+    result = applyClampWarnings(project, optimizeAndCapture(projectOntoModel(project, operation, generateFlutingToolpath(project, operation))), operation)
   } else if (operation.kind === 'inlay') {
-    result = applyClampWarnings(project, optimizeAndCapture(generateInlayToolpath(project, operation)), operation)
+    result = applyClampWarnings(project, optimizeAndCapture(projectOntoModel(project, operation, generateInlayToolpath(project, operation))), operation)
   }
 
   if (!result) return null

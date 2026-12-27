@@ -65,6 +65,7 @@ export const warningsFr: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsBorder': 'La bordure du bouchon doit être une forme dessinée, mais aucune forme sélectionnée n’entoure les autres ; sélectionnez aussi la forme de la bordure',
   'warnings.inlayNothingToClear': 'La fraise plate n’entre nulle part dans cette incrustation ; la fraise en V usine tout',
   'warnings.inlayOffStock': 'Cette pièce de l’incrustation se trouve hors du brut ; agrandissez le brut ou déplacez la forme sur une zone libre',
+  'warnings.projectionNeedsModel': 'Cette coupe suit le modèle 3D, mais le projet n’a aucun modèle 3D visible',
   'warnings.noToolAssigned': 'Aucun outil n’est affecté à cette opération',
   'warnings.vBitAngleRange': 'L’angle de fraise en V doit être compris entre 0 et 180 degrés',
   'warnings.maxCarveDepthPositive': 'La profondeur maximale de gravure doit être supérieure à zéro',

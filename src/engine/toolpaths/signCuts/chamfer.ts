@@ -15,10 +15,12 @@
  */
 
 /**
- * Chamfer generator: a slope along closed outlines.
+ * Chamfer generator: a slope along outlines and lines.
  *
- * A V-bit cuts the slope with its flank in one position, stepping down. A ball
- * nose follows the slope in several passes, so its angle is free.
+ * A V-bit cuts the slope with its flank in one position, stepping down. A slope
+ * taller than the flank is cut in layers: each layer clears the width above the
+ * slope that is left and ends with the flank on the slope. A ball nose follows
+ * the slope in several passes, so its angle is free.
  */
 
 import ClipperLib from 'clipper-lib'
@@ -35,6 +37,8 @@ import type { ToolpathWarning } from '../warningCodes'
 import { refusal, signCutResult, signShapes, SIZE_SLACK, type SignShape } from './signShapes'
 
 export const DEFAULT_CHAMFER_ANGLE = 45
+const MAX_OVERCUT_SHARE = 0.9
+const ARC_STEP = Math.PI / 24
 
 /** Slope angle from vertical in degrees: half a V-bit's angle, otherwise the operation's own. */
 export function chamferAngle(operation: Operation, tool: { type: string; vBitAngle: number | null } | null | undefined): number {
@@ -44,6 +48,9 @@ export function chamferAngle(operation: Operation, tool: { type: string; vBitAng
 export function chamferDepth(width: number, angle: number): number {
   return width / Math.tan((angle * Math.PI) / 180)
 }
+
+/** Spacing of the passes in a layer, as a share of the layer's width on the slope. Aspire uses the same. */
+const LAYER_SPACING = 1.4
 
 interface ChamferPass {
   /** Distance of the tool centre from the drawn line, towards the deep side of the slope. */
@@ -58,7 +65,21 @@ function chamferPasses(operation: Operation, tool: NormalizedTool, width: number
   const depth = chamferDepth(width, angle)
   if (tool.type === 'v_bit') {
     const overcut = Math.max(0, operation.chamferOvercut ?? 0)
-    return [{ offset: deepEdge + overcut, depths: vcarvePassDepths(depth + chamferDepth(overcut, angle), operation.stepdown) }]
+    const deeper = chamferDepth(overcut, angle)
+    const flank = chamferDepth(tool.radius, angle)
+    if (depth + deeper <= flank + SIZE_SLACK) {
+      return [{ offset: deepEdge + overcut, depths: vcarvePassDepths(depth + deeper, operation.stepdown) }]
+    }
+    let above = 0
+    return vcarvePassDepths(depth, operation.stepdown > 0 ? Math.min(operation.stepdown, flank - deeper) : flank - deeper).flatMap((level) => {
+      const left = width * (1 - level / depth)
+      const count = Math.ceil(left / (LAYER_SPACING * width * ((level - above) / depth)) - SIZE_SLACK)
+      above = level
+      return Array.from({ length: count + 1 }, (_, index): ChamferPass => ({
+        offset: deepEdge + overcut - (count > 0 ? (left * index) / count : 0),
+        depths: [level + deeper],
+      }))
+    })
   }
   const radians = (angle * Math.PI) / 180
   const spacing = Math.max(operation.stepover, 0.01) * tool.diameter
@@ -70,6 +91,33 @@ function chamferPasses(operation: Operation, tool: NormalizedTool, width: number
       depths: [depth * share + tool.radius * (1 - Math.sin(radians))],
     }
   })
+}
+
+/** A line moved sideways as it is seen on screen: to the left of its direction for a positive distance. */
+export function offsetLine(line: readonly Point[], distance: number): Point[] {
+  const points = line.filter((point, index) => index === 0 || Math.hypot(point.x - line[index - 1].x, point.y - line[index - 1].y) > SIZE_SLACK)
+  if (points.length < 2 || Math.abs(distance) < SIZE_SLACK) return points
+  const angles = points.slice(1).map((point, index) => Math.atan2(point.y - points[index].y, point.x - points[index].x))
+  const moved = points.flatMap((point, index) => {
+    const before = angles[Math.max(0, index - 1)]
+    const after = angles[Math.min(angles.length - 1, index)]
+    const turn = Math.atan2(Math.sin(after - before), Math.cos(after - before))
+    // Project y points down the screen, so the left side is at the angle minus a quarter turn.
+    const at = (angle: number, reach = distance) => ({ x: point.x + Math.sin(angle) * reach, y: point.y - Math.cos(angle) * reach })
+    if (turn * distance > 0) {
+      const count = Math.ceil(Math.abs(turn) / ARC_STEP)
+      return Array.from({ length: count + 1 }, (_, step) => at(before + (turn * step) / count))
+    }
+    return [at(before + turn / 2, distance / Math.max(0.05, Math.cos(turn / 2)))]
+  })
+  // Inside a bend tighter than the distance the moved line folds over itself; those points come too close.
+  const nearest = (point: Point) => Math.min(...points.slice(1).map((end, index) => {
+    const start = points[index]
+    const [dx, dy] = [end.x - start.x, end.y - start.y]
+    const t = Math.min(1, Math.max(0, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy)))
+    return Math.hypot(point.x - start.x - dx * t, point.y - start.y - dy * t)
+  }))
+  return moved.filter((point) => nearest(point) >= Math.abs(distance) * 0.999)
 }
 
 function contains(outline: readonly Point[], { x, y }: Point): boolean {
@@ -86,8 +134,9 @@ function contains(outline: readonly Point[], { x, y }: Point): boolean {
 function slopesInside(operation: Operation, shape: SignShape, shapes: readonly SignShape[]): boolean {
   if (operation.chamferSide === 'inside') return true
   if (operation.chamferSide === 'outside') return false
+  if (!shape.closed) return true
   if (shape.operation !== 'line') return shape.operation !== 'subtract'
-  const around = shapes.filter((other) => other !== shape && other.operation === 'line' && contains(other.points, shape.points[0]))
+  const around = shapes.filter((other) => other !== shape && other.closed && other.operation === 'line' && contains(other.points, shape.points[0]))
   return around.length % 2 === 0
 }
 
@@ -101,13 +150,15 @@ export function generateChamferToolpath(project: Project, operation: Operation):
   const angle = chamferAngle(operation, tool)
   if (!(width > 0) || !(angle > 0 && angle < 90)) return refusal(operation, { code: 'chamferSizeInvalid' })
 
-  const shapes = signShapes(project, operation).filter(({ closed }) => closed)
+  const shapes = signShapes(project, operation)
   if (shapes.length === 0) return refusal(operation, { code: 'signCutNoShapes' })
+  // The overcut moves the slope up the flank, which has to have some left to cut with.
+  const overcut = operation.chamferOvercut ?? 0
+  if (tool.type === 'v_bit' && overcut > tool.radius * MAX_OVERCUT_SHARE) {
+    return refusal(operation, { code: 'signCutToolTooSmall', params: { diameter: ((2 * overcut) / MAX_OVERCUT_SHARE).toFixed(2) } })
+  }
   const passes = chamferPasses(operation, tool, width, angle)
   const deepest = Math.max(...passes.flatMap(({ depths }) => depths))
-  if (tool.type === 'v_bit' && deepest * Math.tan((angle * Math.PI) / 180) > tool.radius + SIZE_SLACK) {
-    return refusal(operation, { code: 'signCutToolTooSmall', params: { diameter: (2 * deepest * Math.tan((angle * Math.PI) / 180)).toFixed(2) } })
-  }
   if (shapes.some(({ topZ }) => topZ - deepest < -SIZE_SLACK)) {
     return refusal(operation, { code: 'signCutTooDeep', params: { depth: deepest.toFixed(2) } })
   }
@@ -120,12 +171,19 @@ export function generateChamferToolpath(project: Project, operation: Operation):
     const inside = slopesInside(operation, shape, shapes)
     // The deep side is away from the slope when the line is its bottom edge.
     const outward = inside === (operation.chamferLineEdge === 'top') ? -1 : 1
+    if (!shape.closed) {
+      const lines = passes.map(({ offset, depths }) => ({
+        points: offsetLine(shape.points, -outward * offset), depths, topZ: shape.topZ, closed: false,
+      })).filter(({ points }) => points.length >= 2)
+      if (lines.length === 0) warnings.push({ code: 'chamferNoRoom', params: { name: shape.name } })
+      return lines.length > 0 ? [lines] : []
+    }
     const outline = [toClipperPath(normalizeWinding(shape.points, false))]
     const loops = passes.flatMap(({ offset, depths }) => {
       const moved = Math.abs(offset) * DEFAULT_CLIPPER_SCALE < 1
         ? outline
         : offsetPaths(outline, outward * offset * DEFAULT_CLIPPER_SCALE, project.meta.units, ClipperLib.JoinType.jtRound)
-      return moved.map((path) => ({ points: fromClipperPath(path), depths, topZ: shape.topZ }))
+      return moved.map((path) => ({ points: fromClipperPath(path), depths, topZ: shape.topZ, closed: true }))
     }).filter(({ points }) => points.length >= 3)
     if (loops.length === 0) warnings.push({ code: 'chamferNoRoom', params: { name: shape.name } })
     return loops.length > 0 ? [loops] : []
@@ -134,11 +192,12 @@ export function generateChamferToolpath(project: Project, operation: Operation):
   const safeZ = getOperationSafeZ(project)
   const moves: ToolpathMove[] = []
   let position: ToolpathPoint | null = null
-  for (const loops of greedyNearestNeighbor(cuts, { positionOf: ([first]) => first.points[0], start: { x: 0, y: 0 } })) {
-    for (const { points, depths, topZ } of loops) {
+  const ordered = operation.useSelectionOrder ? cuts : greedyNearestNeighbor(cuts, { positionOf: ([first]) => first.points[0], start: { x: 0, y: 0 } })
+  for (const loops of ordered) {
+    for (const { points, depths, topZ, closed } of loops) {
       const directed = operation.cutDirection === 'climb' ? [...points].reverse() : points
       const z = topZ - depths[depths.length - 1]
-      const whole: ClosedGuideFragment[] = [{ points: directed, closed: true }]
+      const whole: ClosedGuideFragment[] = [{ points: directed, closed }]
       appendClampBlockedWarnings(warnings, clampKeepOuts(project, { z, expansion: tool.radius })
         .filter((keepOut) => guideFragmentsBlockedBy(whole, keepOut.paths)))
       for (const guide of splitGuideFragmentsOutside(whole, clampKeepOutPaths(project, { z, expansion: tool.radius }))) {

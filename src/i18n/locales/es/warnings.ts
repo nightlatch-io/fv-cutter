@@ -65,6 +65,7 @@ export const warningsEs: Record<keyof typeof warningsEn, string> = {
   'warnings.inlayNeedsBorder': 'El borde del tapón debe ser una forma dibujada, pero ninguna forma seleccionada rodea a las demás; seleccione también la forma del borde',
   'warnings.inlayNothingToClear': 'La fresa plana no cabe en ningún punto de esta incrustación; la broca en V lo corta todo',
   'warnings.inlayOffStock': 'Esta pieza de la incrustación queda fuera del material; agrande el material o mueva la forma a una zona libre',
+  'warnings.projectionNeedsModel': 'Este corte sigue el modelo 3D, pero el proyecto no tiene ningún modelo 3D visible',
   'warnings.noToolAssigned': 'No se ha asignado ninguna herramienta a esta operación',
   'warnings.vBitAngleRange': 'El ángulo de la broca en V debe estar entre 0 y 180 grados',
   'warnings.maxCarveDepthPositive': 'La profundidad máxima de grabado debe ser mayor que cero',

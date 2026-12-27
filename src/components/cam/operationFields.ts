@@ -156,6 +156,10 @@ function isVCarveInlay(operation: Operation): boolean {
   return operation.kind === 'inlay' && operation.inlay?.style === 'v_carve'
 }
 
+function isStraightInlay(operation: Operation): boolean {
+  return operation.kind === 'inlay' && operation.inlay?.style !== 'v_carve'
+}
+
 /**
  * Which stock-to-leave reference picture a row shows (#1112 decisions 7.10,
  * 8.16). A rotary operation clears the bar's circumference, so its leave is
@@ -243,12 +247,15 @@ export const OPERATION_FIELD_IDS = [
   'chamferSide',
   'chamferLineEdge',
   'fluteReverse',
+  'projectOntoModel',
+  'useSelectionOrder',
   'restMachining',
   'tabs',
   // Tool.
   'tool',
   // Depth.
   'chamferWidth',
+  'chamferDepth',
   'chamferAngle',
   'inlayPocketDepth',
   'inlayPlugDepth',
@@ -256,9 +263,14 @@ export const OPERATION_FIELD_IDS = [
   'inlayPlugBorder',
   'inlayMargin',
   'inlayFitGap',
+  'inlayGapOn',
+  'inlayHole',
+  'inlayStepDepth',
+  'inlayStepWidth',
   'carveDepth',
   'fluteRamp',
   'fluteRampPercent',
+  'fluteRampDistance',
   'fluteRampShape',
   'maxCarveDepth',
   'clearFlatAreas',
@@ -365,6 +377,8 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   { id: 'chamferSide', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
   { id: 'chamferLineEdge', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
   { id: 'fluteReverse', group: 'target', appliesTo: (operation) => operation.kind === 'fluting' },
+  { id: 'projectOntoModel', group: 'target', appliesTo: (operation) => operation.kind === 'fluting' || operation.kind === 'inlay' },
+  { id: 'useSelectionOrder', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' || operation.kind === 'fluting' },
   {
     id: 'restMachining',
     group: 'target',
@@ -382,6 +396,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   { id: 'tool', group: 'tool', appliesTo: always },
   // ── Depth.
   { id: 'chamferWidth', group: 'depth', appliesTo: (operation) => operation.kind === 'chamfer' },
+  { id: 'chamferDepth', group: 'depth', appliesTo: (operation) => operation.kind === 'chamfer' },
   // A V-bit cuts its own angle, so the angle is a choice for a ball nose only.
   { id: 'chamferAngle', group: 'depth', appliesTo: (operation, tool) => operation.kind === 'chamfer' && tool?.type !== 'v_bit' },
   { id: 'inlayPocketDepth', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' },
@@ -389,7 +404,11 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   { id: 'inlaySurfaceGap', group: 'depth', appliesTo: isVCarveInlay },
   { id: 'inlayPlugBorder', group: 'depth', appliesTo: isVCarveInlay },
   { id: 'inlayMargin', group: 'depth', appliesTo: (operation) => isVCarveInlay(operation) && operation.inlay?.plugBorder !== 'drawn' },
-  { id: 'inlayFitGap', group: 'depth', appliesTo: (operation) => operation.kind === 'inlay' && !isVCarveInlay(operation) },
+  { id: 'inlayFitGap', group: 'depth', appliesTo: isStraightInlay },
+  { id: 'inlayGapOn', group: 'depth', appliesTo: isStraightInlay },
+  { id: 'inlayHole', group: 'depth', appliesTo: isStraightInlay },
+  { id: 'inlayStepDepth', group: 'depth', appliesTo: isStraightInlay },
+  { id: 'inlayStepWidth', group: 'depth', appliesTo: (operation) => isStraightInlay(operation) && (operation.inlay?.stepDepth ?? 0) > 0 },
   {
     id: 'carveDepth',
     group: 'depth',
@@ -397,7 +416,8 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     appliesTo: (operation) => operation.kind === 'follow_line' || operation.kind === 'fluting',
   },
   { id: 'fluteRamp', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' },
-  { id: 'fluteRampPercent', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' && operation.fluteRamp !== 'full' },
+  { id: 'fluteRampPercent', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' && operation.fluteRamp !== 'full' && !((operation.fluteRampDistance ?? 0) > 0) },
+  { id: 'fluteRampDistance', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' && operation.fluteRamp !== 'full' },
   { id: 'fluteRampShape', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' },
   {
     id: 'maxCarveDepth',
