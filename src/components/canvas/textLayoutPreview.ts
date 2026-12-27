@@ -25,7 +25,7 @@
 
 import type { PendingTextLayout } from '../../store/types'
 import type { Point, Project } from '../../types/project'
-import { generateTextShapes } from '../../text'
+import { generateTextShapes, textRunConfig } from '../../text'
 import { localTextLayout, textArcDragPlacement } from '../../sketch/textPlacement'
 import { applyMatrixToPoint, resolveFeatureInstance, type ResolvedSketchFeature } from '../../store/helpers/resolveFeatures'
 import { invertMatrix } from '../../store/helpers/instanceTransforms'
@@ -43,15 +43,7 @@ export function textLayoutConfigFor(project: Project, pending: PendingTextLayout
   if (!pending || !target?.text) {
     return null
   }
-  return {
-    text: target.text.text,
-    style: target.text.style,
-    fontId: target.text.fontId,
-    size: target.text.size,
-    operation: target.operation,
-    stencil: target.text.stencil ?? null,
-    layout: pending.layout,
-  }
+  return textRunConfig(target.text, target.operation, pending.layout)
 }
 
 export function drawTextLayoutPreview(
@@ -113,12 +105,5 @@ export function drawTextLayoutPreview(
 }
 
 function configOf(target: ResolvedSketchFeature) {
-  return {
-    text: target.text!.text,
-    style: target.text!.style,
-    fontId: target.text!.fontId,
-    size: target.text!.size,
-    operation: target.operation,
-    stencil: target.text!.stencil ?? null,
-  }
+  return textRunConfig(target.text!, target.operation)
 }

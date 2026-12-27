@@ -20,9 +20,8 @@
  *
  * The dialog Properties opens for an existing run writes the same feature
  * again, so an unchanged Apply was an undo step that changed nothing. The
- * comparison normalises the way Save stores the values — the text collapses to
- * one line — so a line break between
- * the same words is not an edit. Edit offers no Height, because a placed run's
+ * comparison normalises the way Save stores the values, so space around the
+ * lines is not an edit. Edit offers no Height, because a placed run's
  * frame sets its size (issue #1325); the stored height is kept. Creation has no saved
  * state to compare against and keeps its own behaviour.
  *
@@ -202,11 +201,16 @@ const savedInInches: TextToolConfig = { ...saved, size: 12 / 25.4 }
   await flush()
   assert(!applyButton().disabled, 'changed text enables Apply')
 
-  // The save collapses the text to one line and trims it, so neither a line
-  // break between the same words nor surrounding spaces is an edit.
-  typeInto(textField(), '  Drill\n3 mm  ')
+  // The save trims every line, so surrounding spaces and empty lines are not
+  // an edit. A line break between the words starts a second line, which is.
+  typeInto(textField(), '\n  Drill 3 mm  \n')
   await flush()
   assert(applyButton().disabled, 'the same text written differently is not an edit')
+  typeInto(textField(), 'Drill\n3 mm')
+  await flush()
+  assert(!applyButton().disabled, 'a new line is an edit')
+  typeInto(textField(), 'Drill 3 mm')
+  await flush()
 
   // A placed run's frame sets its size, so Edit offers no Height: a typed
   // height would not change what is drawn (issue #1325).
@@ -252,7 +256,8 @@ const savedInInches: TextToolConfig = { ...saved, size: 12 / 25.4 }
   await flush()
   const written = dialog.confirmations[0]
   assert(written, 'an enabled Apply writes once')
-  assert(written.text === 'Drill 4 mm', 'the saved text is one line with no surrounding spaces')
+  assert(written.text === 'Drill\n4 mm', 'the saved text keeps its lines, with no surrounding spaces')
+  assert(written.lines?.align === 'center', 'and says how the lines are aligned')
   assert(written.size === 12, 'the run keeps its stored height')
   assert(written.operation === 'subtract', 'the stored operation is kept')
   dialog.unmount()

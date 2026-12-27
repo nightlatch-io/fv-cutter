@@ -344,6 +344,45 @@ export interface TextStencilSettings {
   bridgesPerCounter: 1 | 2
 }
 
+/** One letter of a {@link TextFontData}, in font units with y pointing up. */
+export interface TextFontGlyph {
+  advance: number
+  /** SVG-style path data limited to absolute M, L, Q, C and Z. */
+  path: string
+}
+
+/**
+ * The letters a text run uses from a font the user added, stored with the run.
+ * A project therefore opens the same on a computer without the font, and never
+ * carries the font file. Shared, not copied: nothing may mutate one.
+ */
+export interface TextFontData {
+  /** The font's PostScript name: what finds it again to add new letters. */
+  id: string
+  name: string
+  /** Fingerprint of the letters, so caches can tell two sets apart. */
+  key: string
+  /** Capital height in font units: what a run's `size` is scaled to. */
+  capHeight: number
+  glyphs: Record<string, TextFontGlyph>
+  /** Spacing corrections by letter pair, in font units. */
+  kerning: Record<string, number>
+}
+
+export type TextAlign = 'left' | 'center' | 'right'
+
+export interface TextLineSettings {
+  align: TextAlign
+  /** Distance between lines, in percent of the normal distance. */
+  spacing: number
+}
+
+export interface TextBoxSettings {
+  /** Clear space kept inside the box edges, in project units. */
+  margin: number
+  verticalAlign: 'top' | 'middle' | 'bottom'
+}
+
 export interface TextFeatureData {
   text: string
   style: TextFontStyle
@@ -351,6 +390,14 @@ export interface TextFeatureData {
   size: number
   /** Absent means no stencil bridges. */
   stencil?: TextStencilSettings
+  /** The user's own font. Absent means the built-in `fontId`. */
+  font?: TextFontData
+  /** Extra space between letters, in percent of the letter height. Absent is 0. */
+  letterSpacing?: number
+  /** Line breaks in `text` start new lines. Absent flattens them to spaces. */
+  lines?: TextLineSettings
+  /** The frame is a box the run sizes and wraps itself to fit. Implies `lines`. */
+  box?: TextBoxSettings
 }
 
 /**
@@ -383,7 +430,13 @@ export function cloneTextLayout(layout: TextLayout | null | undefined): TextLayo
 
 /** Deep-copy text feature data. */
 export function cloneTextFeatureData(text: TextFeatureData | null | undefined): TextFeatureData | null {
-  return text ? { ...text, ...(text.stencil ? { stencil: { ...text.stencil } } : {}) } : null
+  if (!text) return null
+  return {
+    ...text,
+    ...(text.stencil ? { stencil: { ...text.stencil } } : {}),
+    ...(text.lines ? { lines: { ...text.lines } } : {}),
+    ...(text.box ? { box: { ...text.box } } : {}),
+  }
 }
 
 /**
@@ -1463,7 +1516,7 @@ export interface Project {
    *  3.6 marks projects with separate stock layers / Z bands (#1406).
    *  3.7 marks projects with shaped stock (#1404).
    *  3.8 marks projects containing a tapered ball endmill (#1395). */
-  version: '1.0' | '2.0' | '2.1' | '3.0' | '3.1' | '3.2' | '3.3' | '3.4' | '3.5' | '3.6' | '3.7' | '3.8'
+  version: '1.0' | '2.0' | '2.1' | '3.0' | '3.1' | '3.2' | '3.3' | '3.4' | '3.5' | '3.6' | '3.7' | '3.8' | '3.9'
   meta: ProjectMeta
   grid: GridSettings
   stock: Stock
@@ -2304,7 +2357,9 @@ export const POINT_ROUNDOVER_PROJECT_VERSION = '3.5'
 export const TAPERED_BALL_PROJECT_VERSION = '3.8'
 /** Shares 3.8 with the tapered ball cutter: neither had been released when it was added (#1242). */
 export const STENCIL_TEXT_PROJECT_VERSION = '3.8'
-export const LATEST_PROJECT_VERSION = TAPERED_BALL_PROJECT_VERSION
+/** Own fonts, letter spacing, several lines and text boxes. */
+export const TEXT_BLOCK_PROJECT_VERSION = '3.9'
+export const LATEST_PROJECT_VERSION = TEXT_BLOCK_PROJECT_VERSION
 export const BASE_PROJECT_VERSION = '3.3'
 
 /**

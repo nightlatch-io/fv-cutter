@@ -578,7 +578,7 @@ function svgArcToBeziers(
   return resultSegments
 }
 
-function parsePathProfiles(pathData: string, closeOpenSubpaths: boolean): SketchProfile[] {
+export function parsePathProfiles(pathData: string, closeOpenSubpaths: boolean): SketchProfile[] {
   const tokens = tokenizePathData(pathData)
   const profiles: SketchProfile[] = []
   let index = 0

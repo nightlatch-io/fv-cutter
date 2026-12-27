@@ -17,6 +17,9 @@
 import { parseFontJson } from './fontData'
 import { cleanOutlineContour } from './outlineContours'
 import { stencilBridgedContours, type StencilPart } from './stencilBridges'
+import { fontGlyph, fontKerning, type UnitContour, type UnitGlyph } from './fontGlyphs'
+import { joinOverlappingLetters, layoutTextBlock, type BlockLetters } from './textBlock'
+import { DEFAULT_TEXT_LINES, normalizeTextString, textBlockFields, textBlockKey, usesTextBlock, type TextBlockFields } from './textSettings'
 import { arcBaseline, bendShapesToBaseline, pathBaseline, type BendResult, type TextTemplateBounds } from './baseline'
 import helvetikerRegular from 'three/examples/fonts/helvetiker_regular.typeface.json'
 import helvetikerBold from 'three/examples/fonts/helvetiker_bold.typeface.json'
@@ -38,6 +41,7 @@ import {
   type SketchFeature,
   type SketchProfile,
   type TextFontId,
+  type TextFeatureData,
   type TextFontStyle,
   type TextLayout,
   type TextStencilSettings,
@@ -55,6 +59,31 @@ export interface TextToolConfig {
   layout?: TextLayout | null
   /** Bridges for cut-through lettering. Absent/null is off. */
   stencil?: TextStencilSettings | null
+  font?: TextBlockFields['font'] | null
+  letterSpacing?: number
+  lines?: TextBlockFields['lines'] | null
+  /** Ignores `size` and `layout`: the letters take the height that fills `boxSize`. */
+  box?: TextBlockFields['box'] | null
+  /** The box's measurements. A placed run takes them from its frame instead. */
+  boxSize?: { width: number; height: number } | null
+}
+
+/** The config a stored run describes. */
+export function textRunConfig(
+  text: TextFeatureData,
+  operation: FeatureOperation,
+  layout: TextLayout | null = null,
+): TextToolConfig {
+  return {
+    text: text.text,
+    style: text.style,
+    fontId: text.fontId,
+    size: text.size,
+    operation,
+    layout,
+    stencil: text.stencil ?? null,
+    ...textBlockFields(text),
+  }
 }
 
 /**
@@ -98,6 +127,8 @@ interface TextTemplate {
   shapes: GeneratedTextShape[]
   bounds: TextTemplateBounds
   layoutMeasure: TextLayoutMeasure | null
+  /** Letter height the shapes are drawn at. */
+  letterSize: number
 }
 
 const DEFAULT_TEXT = 'TEXT'
@@ -457,6 +488,8 @@ interface PositionedGlyph {
   polylines: Point[][]
 }
 
+/** Dragging a text box makes a template per step, so old ones have to go. */
+const TEMPLATE_CACHE_LIMIT = 256
 const textShapeCache = new Map<string, TextTemplate>()
 
 function layoutGlyphs(text: string, size: number, anchor: Point): PositionedGlyph[] {
@@ -488,7 +521,125 @@ function displayLabelForText(text: string): string {
   return normalized.length > 24 ? `${normalized.slice(0, 24)}…` : normalized
 }
 
+const unitGlyphs = new Map<string, UnitGlyph>()
+
+/** A built-in font's letter in units of the letter height, for the block layout. */
+function builtInUnitGlyph(char: string, font: TextFontDefinition): UnitGlyph {
+  const cacheKey = `${font.id}|${char}`
+  const cached = unitGlyphs.get(cacheKey)
+  if (cached) return cached
+
+  // Slanted about the baseline, so every line of a block leans by itself.
+  const place = (points: Point[]): Point[] => points.map(({ x, y }) => ({
+    x: x * (font.widthScale ?? 1) - y * (font.slant ?? 0),
+    y,
+  }))
+  let advance: number
+  let contours: UnitContour[]
+  if (font.baseId === 'simple_stroke') {
+    const glyph = glyphFor(char)
+    advance = glyph.advance
+    contours = glyph.strokes.map((stroke) => ({
+      points: place(stroke.map(([x, y]) => ({ x, y: y - 1 }))),
+      hole: false,
+    }))
+  } else {
+    const outline = OUTLINE_FONTS[font.baseId]
+    const resolution = (outline.data as { resolution?: number }).resolution ?? 1000
+    advance = (outline.data.glyphs[char]?.ha ?? 0) / resolution
+    const unit = (points: Point[], hole: boolean): UnitContour[] => (
+      cleanOutlineContour(points, resolution).map((cleaned) => ({
+        points: place(cleaned.map(({ x, y }) => ({ x: x / resolution, y: -y / resolution }))),
+        hole,
+      }))
+    )
+    contours = outline.generateShapes(char, resolution).flatMap((shape) => {
+      const extracted = shape.extractPoints(20)
+      return [...unit(extracted.shape, false), ...extracted.holes.flatMap((hole) => unit(hole, true))]
+    })
+  }
+  const glyph = { advance: advance * (font.widthScale ?? 1), contours }
+  unitGlyphs.set(cacheKey, glyph)
+  return glyph
+}
+
+function blockLetters(config: TextToolConfig): BlockLetters {
+  const extraSpacing = (config.letterSpacing ?? 0) / 100
+  const { font } = config
+  if (font) {
+    return {
+      glyph: (char) => fontGlyph(font, config.style, char),
+      kerning: (left, right) => fontKerning(font, left, right),
+      letterSpacing: extraSpacing,
+    }
+  }
+  const definition = fontDefinitionFor(config.fontId, config.style)
+  return {
+    glyph: (char) => builtInUnitGlyph(char, definition),
+    kerning: () => 0,
+    letterSpacing: LETTER_SPACING_RATIO * (definition.widthScale ?? 1) + extraSpacing,
+  }
+}
+
+/** Runs with their own font, letter spacing, several lines or a box. */
+function buildBlockTemplate(config: TextToolConfig): TextTemplate {
+  const box = config.box && config.boxSize ? { ...config.box, ...config.boxSize } : null
+  const multiline = !!config.lines || !!config.box
+  const block = layoutTextBlock({
+    text: normalizeTextString(config.text, multiline) || DEFAULT_TEXT,
+    size: config.size,
+    lines: config.lines ?? DEFAULT_TEXT_LINES,
+    box,
+  }, blockLetters(config))
+
+  const baseLabel = displayLabelForText(config.text)
+  const toShapes = (contours: Array<UnitContour & { glyphIndex: number; glyphChar: string; glyphAngle?: number }>) => {
+    const counts = new Map<number, number>()
+    return contours.flatMap(({ points, hole, glyphIndex, glyphChar, glyphAngle }): GeneratedTextShape[] => {
+      const profile = config.style === 'skeleton' ? lineProfile(points) : closedProfile(points)
+      if (!profile) return []
+      const count = counts.get(glyphIndex) ?? 0
+      counts.set(glyphIndex, count + 1)
+      return [{
+        name: `${baseLabel} ${glyphChar}${count > 0 ? String.fromCharCode(97 + (count - 1) % 26) : ''}`,
+        profile,
+        operation: hole ? invertOperation(config.operation) : config.operation,
+        glyphIndex,
+        glyphChar,
+        ...(glyphAngle === undefined ? {} : { glyphAngle }),
+      }]
+    })
+  }
+
+  const letterSize = block?.size ?? config.size
+  const separate = toShapes(block?.contours ?? [])
+  const straightBounds = templateBounds(separate, letterSize)
+  const bent = box ? null : bendToLayout(separate, straightBounds, config.layout)
+  let shapes = bent?.shapes ?? separate
+  if (config.style === 'outline') {
+    const angles = new Map(shapes.map((shape) => [shape.glyphIndex, shape.glyphAngle]))
+    shapes = toShapes(joinOverlappingLetters(shapes.map((shape) => ({
+      points: profileVertices(shape.profile),
+      hole: shape.operation !== config.operation,
+      glyphIndex: shape.glyphIndex ?? 0,
+      glyphChar: shape.glyphChar ?? '',
+    })), letterSize).map((contour) => ({ ...contour, glyphAngle: angles.get(contour.glyphIndex) })))
+  }
+
+  return {
+    shapes,
+    bounds: box
+      ? { minX: 0, minY: 0, maxX: box.width, maxY: box.height, width: box.width, height: box.height }
+      : bent ? templateBounds(shapes, letterSize) : straightBounds,
+    layoutMeasure: bent
+      ? { scale: bent.scale, runLength: bent.runLength, span: bent.span, overflows: bent.overflows }
+      : null,
+    letterSize,
+  }
+}
+
 function buildTextTemplate(config: TextToolConfig): TextTemplate {
+  if (usesTextBlock(config)) return buildBlockTemplate(config)
   const glyphs = layoutGlyphs(config.text, config.size, { x: 0, y: 0 })
   const baseLabel = displayLabelForText(config.text)
   const fontDefinition = fontDefinitionFor(config.fontId, config.style)
@@ -538,6 +689,7 @@ function buildTextTemplate(config: TextToolConfig): TextTemplate {
     layoutMeasure: bent
       ? { scale: bent.scale, runLength: bent.runLength, span: bent.span, overflows: bent.overflows }
       : null,
+    letterSize: config.size,
   }
 }
 
@@ -596,8 +748,10 @@ function templateCacheKey(config: TextToolConfig): string {
     config.fontId,
     config.operation,
     config.size,
-    layoutCacheKey(config.layout),
-    normalizeText(config.text),
+    config.box ? '' : layoutCacheKey(config.layout),
+    textBlockKey(config),
+    config.box && config.boxSize ? `${config.boxSize.width}x${config.boxSize.height}` : '',
+    config.lines || config.box ? config.text : normalizeText(config.text),
   ].join('|')
 }
 
@@ -610,15 +764,20 @@ function getTextTemplate(config: TextToolConfig): TextTemplate {
       shapes: cached.shapes.map((shape) => ({ ...shape, profile: cloneProfile(shape.profile) })),
       bounds: { ...cached.bounds },
       layoutMeasure: cached.layoutMeasure ? { ...cached.layoutMeasure } : null,
+      letterSize: cached.letterSize,
     }
   }
 
   const template = buildTextTemplate(config)
+  if (textShapeCache.size >= TEMPLATE_CACHE_LIMIT) {
+    textShapeCache.delete(textShapeCache.keys().next().value!)
+  }
   textShapeCache.set(cacheKey, template)
   return {
     shapes: template.shapes.map((shape) => ({ ...shape, profile: cloneProfile(shape.profile) })),
     bounds: { ...template.bounds },
     layoutMeasure: template.layoutMeasure ? { ...template.layoutMeasure } : null,
+    letterSize: template.letterSize,
   }
 }
 
@@ -721,10 +880,8 @@ export function refitTextFrameProfile(
   before: TextToolConfig,
   after: TextToolConfig,
 ): SketchProfile {
-  const previous = getTextTemplate({ ...before, layout: null }).bounds
-  const next = getTextTemplate({ ...after, layout: null }).bounds
-  const scale = (next.width * previous.height) / (next.height * previous.width)
-  if (!Number.isFinite(scale) || Math.abs(scale - 1) < 1e-9) {
+  // A box keeps its frame: the letters are what changes size.
+  if (after.box) {
     return profile
   }
 
@@ -740,13 +897,32 @@ export function refitTextFrameProfile(
     return profile
   }
 
-  // Scale the frame's own u coordinate and leave v alone, so a corner at
-  // `origin + u * xAxis + v * yAxis` lands at `origin + u * scale * xAxis + v * yAxis`.
+  const previous = getTextTemplate({ ...before, layout: null }).bounds
+  const next = getTextTemplate({ ...after, layout: null }).bounds
+  let scaleU = (next.width * previous.height) / (next.height * previous.width)
+  let scaleV = 1
+  if (before.box) {
+    // Leaving a box: the letters go back to their own height.
+    scaleU = next.width / Math.hypot(xAxis.x, xAxis.y)
+    scaleV = next.height / Math.hypot(yAxis.x, yAxis.y)
+  } else if (before.lines || after.lines) {
+    // More lines need a taller frame, or the letters would shrink to make room.
+    scaleU = next.width / previous.width
+    scaleV = next.height / previous.height
+  }
+  if (!Number.isFinite(scaleU) || !Number.isFinite(scaleV)
+    || (Math.abs(scaleU - 1) < 1e-9 && Math.abs(scaleV - 1) < 1e-9)) {
+    return profile
+  }
+
+  // Scale in the frame's own basis, so a corner at `origin + u * xAxis + v * yAxis`
+  // lands at `origin + u * scaleU * xAxis + v * scaleV * yAxis`.
   return transformProfile(profile, (point) => {
     const u = ((point.x - origin.x) * yAxis.y - (point.y - origin.y) * yAxis.x) / det
+    const v = ((point.y - origin.y) * xAxis.x - (point.x - origin.x) * xAxis.y) / det
     return {
-      x: point.x + xAxis.x * u * (scale - 1),
-      y: point.y + xAxis.y * u * (scale - 1),
+      x: point.x + xAxis.x * u * (scaleU - 1) + yAxis.x * v * (scaleV - 1),
+      y: point.y + xAxis.y * u * (scaleU - 1) + yAxis.y * v * (scaleV - 1),
     }
   })
 }
@@ -760,16 +936,27 @@ export function defaultStencilBridgeWidth(letterHeight: number): number {
   return Number((letterHeight * STENCIL_BRIDGE_RATIO).toPrecision(2))
 }
 
+/** Width and height of a text frame, along its own edges. */
+function frameSize(vertices: Point[]): { width: number; height: number } {
+  return {
+    width: Math.hypot(vertices[1].x - vertices[0].x, vertices[1].y - vertices[0].y),
+    height: Math.hypot(vertices[3].x - vertices[0].x, vertices[3].y - vertices[0].y),
+  }
+}
+
+/** The measurements of a placed run's frame, or null when it is not a rectangle. */
+export function textFrameSize(feature: SketchFeature): { width: number; height: number } | null {
+  const vertices = profileVertices(feature.sketch.profile)
+  return vertices.length < 4 ? null : frameSize(vertices)
+}
+
 /** Height the letters are actually drawn at: a resized frame scales them away from the stored size. */
 export function textLetterHeight(feature: SketchFeature): number {
   const vertices = profileVertices(feature.sketch.profile)
   if (!feature.text || vertices.length < 4) return feature.text?.size ?? 0
-  const { height } = getTextTemplate({
-    ...feature.text,
-    operation: feature.operation,
-    layout: feature.textLayout ?? null,
-  }).bounds
-  return (feature.text.size * Math.hypot(vertices[3].x - vertices[0].x, vertices[3].y - vertices[0].y)) / height
+  const config = { ...textRunConfig(feature.text, feature.operation, feature.textLayout), boxSize: frameSize(vertices) }
+  const { bounds: { height }, letterSize } = getTextTemplate(config)
+  return (letterSize * Math.hypot(vertices[3].x - vertices[0].x, vertices[3].y - vertices[0].y)) / height
 }
 
 /** Stored stencil settings, or undefined when they are missing or unusable. */
@@ -881,14 +1068,9 @@ export function resolveTextFeatureShapes(feature: SketchFeature): GeneratedTextS
     return []
   }
 
-  const config: TextToolConfig = {
-    text: feature.text.text,
-    style: feature.text.style,
-    fontId: feature.text.fontId,
-    size: feature.text.size,
-    operation: feature.operation,
-    layout: feature.textLayout ?? null,
-    stencil: feature.text.stencil ?? null,
+  const config = {
+    ...textRunConfig(feature.text, feature.operation, feature.textLayout),
+    boxSize: feature.text.box ? frameSize(frameVertices) : null,
   }
   const template = getTextTemplate(config)
   const origin = frameVertices[0]

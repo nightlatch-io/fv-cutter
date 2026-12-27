@@ -16,11 +16,12 @@
 
 import { open, save, confirm } from '@tauri-apps/plugin-dialog'
 import { readFile, readTextFile, writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
+import { invoke } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { translate } from '../i18n/store'
 import type { ImportExtension } from '../import/types'
-import type { PlatformApi, OpenProjectResult } from './api'
+import type { InstalledFont, PlatformApi, OpenProjectResult } from './api'
 import { fileNameOf, rememberFolderOf, rememberedFolder, saveDefaultPath } from './dialogFolder'
 
 // ---------------------------------------------------------------------------
@@ -132,6 +133,25 @@ export const desktopPlatform: PlatformApi = {
     const buffer = new ArrayBuffer(bytes.byteLength)
     new Uint8Array(buffer).set(bytes)
     return new File([new Blob([new Uint8Array(buffer)])], name)
+  },
+
+  async pickFontFiles(extensions: readonly string[]): Promise<File[]> {
+    const paths = await open({
+      defaultPath: rememberedFolder('file') ?? undefined,
+      filters: [{ name: translate('dialogs.textTool.fontFiles'), extensions: [...extensions] }],
+      multiple: true,
+    })
+    if (!paths || paths.length === 0) return []
+    rememberFolderOf('file', paths[0])
+    return Promise.all(paths.map(async (path) => new File([new Uint8Array(await readFile(path))], fileNameOf(path))))
+  },
+
+  async listInstalledFonts(): Promise<InstalledFont[]> {
+    return invoke<InstalledFont[]>('list_installed_fonts')
+  },
+
+  async readInstalledFont(path: string): Promise<Uint8Array> {
+    return new Uint8Array(await invoke<ArrayBuffer>('read_installed_font', { path }))
   },
 
   async revealInFileManager(path: string): Promise<void> {

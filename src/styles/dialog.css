@@ -182,6 +182,65 @@
   max-width: 480px;
 }
 
+.dialog--text {
+  max-width: 760px;
+}
+
+.dialog-body--text {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.dialog--text .properties-field {
+  display: block;
+}
+
+.text-dialog__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.text-dialog__font-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.text-preview {
+  height: 170px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-panel);
+}
+
+.text-preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.text-preview__outline {
+  fill: var(--text);
+}
+
+.text-preview__skeleton,
+.text-preview__box {
+  fill: none;
+  stroke: var(--text);
+  vector-effect: non-scaling-stroke;
+}
+
+.text-preview__box {
+  stroke: var(--text-dim);
+  stroke-dasharray: 4 3;
+}
+
+@media (max-width: 720px) {
+  .dialog-body--text {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .dialog--import-with-layers {
   max-width: 720px;
 }

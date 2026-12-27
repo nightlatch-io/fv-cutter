@@ -240,6 +240,7 @@ function convertTextFeatureData(text: TextFeatureData | null | undefined, from: 
     ...(text.stencil
       ? { stencil: { ...text.stencil, bridgeWidth: convertLength(text.stencil.bridgeWidth, from, to) } }
       : {}),
+    ...(text.box ? { box: { ...text.box, margin: convertLength(text.box.margin, from, to) } } : {}),
   }
 }
 

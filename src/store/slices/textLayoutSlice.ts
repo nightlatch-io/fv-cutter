@@ -34,14 +34,13 @@ import {
   mirrorAnchorAngleForDirection,
   type TextLayoutKind,
 } from '../../sketch/textPlacement'
-import { straightTextRunWidth } from '../../text'
+import { straightTextRunWidth, textRunConfig } from '../../text'
 import { cloneProject, syncFeatureTreeProject } from '../helpers/normalize'
 import { applyMatrixToPoint } from '../helpers/resolveFeatures'
 import { invertMatrix } from '../helpers/instanceTransforms'
 import { nextPlacementSession } from '../helpers/ids'
 import { resolveFeatureInstance } from '../helpers/resolveFeatures'
 import type { ProjectStore } from '../types'
-import type { TextToolConfig } from '../../text'
 
 export type TextLayoutSlice = Pick<
   ProjectStore,
@@ -54,15 +53,6 @@ export type TextLayoutSlice = Pick<
   | 'setTextLayoutGuide'
   | 'completeTextLayout'
 >
-
-/** The text tool config a feature's own data describes, for measuring/rebuilding. */
-function configOf(
-  text: { text: string; style: TextToolConfig['style']; fontId: TextToolConfig['fontId']; size: number },
-  operation: TextToolConfig['operation'],
-  layout: TextLayout | null,
-): TextToolConfig {
-  return { text: text.text, style: text.style, fontId: text.fontId, size: text.size, operation, layout }
-}
 
 /**
  * Re-derive an arc's radius from a picked centre, the way
@@ -93,7 +83,8 @@ export function createTextLayoutSlice(
       const featureId = s.selection.selectedFeatureId
       if (!featureId) return {}
       const feature = resolveFeatureInstance(s.project, featureId)
-      if (!feature || !feature.text || feature.locked) return {}
+      // A text box sizes its lines to its own frame, so it has no baseline to bend.
+      if (!feature || !feature.text || feature.text.box || feature.locked) return {}
 
       // Reopening on a run that already curves keeps its current baseline, so
       // the edit is repeatable rather than a one-shot that starts from scratch.
@@ -103,7 +94,7 @@ export function createTextLayoutSlice(
       const wanted = kind ?? existing?.kind ?? 'arc'
       const layout = existing?.kind === wanted
         ? existing
-        : createDefaultTextLayout(wanted, straightTextRunWidth(configOf(feature.text, feature.operation, null)))
+        : createDefaultTextLayout(wanted, straightTextRunWidth(textRunConfig(feature.text, feature.operation)))
 
       return {
         pendingAdd: null,

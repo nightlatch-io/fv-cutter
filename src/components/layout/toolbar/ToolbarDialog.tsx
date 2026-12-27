@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import type { Point } from '../../../types/project'
 import { createPortal } from 'react-dom'
 import { ImportGeometryDialog } from '../../project/ImportGeometryDialog'
 import { ImportProjectDialog } from '../../project/ImportProjectDialog'
@@ -41,7 +42,7 @@ function ToolbarDialog({
   onCloseImportProject?: () => void
   onCloseImport: () => void
   onCloseText: () => void
-  onConfirmText: (config: TextToolConfig) => void
+  onConfirmText: (config: TextToolConfig, placeAt?: Point) => void
   onImportComplete?: () => void
 }) {
   const dialogs = (

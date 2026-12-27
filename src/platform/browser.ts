@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { PlatformApi, OpenProjectResult } from './api'
+import type { InstalledFont, PlatformApi, OpenProjectResult } from './api'
 import { translate } from '../i18n/store'
 import { loadVersion } from '../utils/version'
 import { importAccept, type ImportExtension } from '../import/types'
@@ -23,11 +23,16 @@ import { importAccept, type ImportExtension } from '../import/types'
 // Helpers
 // ---------------------------------------------------------------------------
 
-function pickFile(accept: string): Promise<File | null> {
+async function pickFile(accept: string): Promise<File | null> {
+  return (await pickFiles(accept, false))[0] ?? null
+}
+
+function pickFiles(accept: string, multiple: boolean): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = accept
+    input.multiple = multiple
     // Some iOS browsers (Chrome/WKWebView) require the input to be in the DOM
     // for the programmatic .click() to open the file picker.
     input.style.position = 'fixed'
@@ -38,13 +43,13 @@ function pickFile(accept: string): Promise<File | null> {
       input.remove()
     }
     input.onchange = () => {
-      const file = input.files?.[0] ?? null
+      const files = [...(input.files ?? [])]
       cleanup()
-      resolve(file)
+      resolve(files)
     }
     input.addEventListener('cancel', () => {
       cleanup()
-      resolve(null)
+      resolve([])
     })
     input.click()
   })
@@ -174,6 +179,18 @@ export const browserPlatform: PlatformApi = {
 
   async pickImportFile(extensions: readonly ImportExtension[]): Promise<File | null> {
     return pickFile(importAccept(extensions))
+  },
+
+  async pickFontFiles(extensions: readonly string[]): Promise<File[]> {
+    return pickFiles(extensions.map((extension) => `.${extension}`).join(','), true)
+  },
+
+  async listInstalledFonts(): Promise<InstalledFont[]> {
+    return []
+  },
+
+  async readInstalledFont(): Promise<Uint8Array> {
+    throw new Error('Installed fonts are only available in the desktop app')
   },
 
   async revealInFileManager(): Promise<void> {

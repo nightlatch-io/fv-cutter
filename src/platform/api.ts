@@ -23,6 +23,14 @@ export interface OpenProjectResult {
   path: string | null
 }
 
+/** One face of a font installed on the computer. */
+export interface InstalledFont {
+  /** PostScript name. */
+  id: string
+  name: string
+  path: string
+}
+
 /**
  * Platform-agnostic interface for all file I/O operations.
  *
@@ -92,6 +100,15 @@ export interface PlatformApi {
    * Returns a File (with name + content) or null on cancel.
    */
   pickImportFile(extensions: readonly ImportExtension[]): Promise<File | null>
+
+  /** Prompt the user to choose font files. Empty when the user cancels. */
+  pickFontFiles(extensions: readonly string[]): Promise<File[]>
+
+  /** Fonts installed on this computer. Empty in the browser, which cannot see them. */
+  listInstalledFonts(): Promise<InstalledFont[]>
+
+  /** The file behind an entry of {@link listInstalledFonts}. */
+  readInstalledFont(path: string): Promise<Uint8Array>
 
   /**
    * Open the OS file manager at the given path.

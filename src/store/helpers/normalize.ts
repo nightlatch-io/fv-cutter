@@ -41,6 +41,7 @@ import { normalizePlasmaTool, withCompatibleOperationTool } from '../../toolPoli
 import { isToolNumber } from '../../toolNumbers'
 import { invalidToolPresetField } from '../../toolPresets'
 import { normalizeTextFontId, normalizeTextStencil } from '../../text'
+import { normalizeTextBlock, normalizeTextString, usesTextBlock } from '../../text/textSettings'
 import { idNumericSuffix } from './ids'
 import { isSolid } from './featureRoles'
 import { barSeedsModel } from './projectType'
@@ -108,7 +109,8 @@ export function normalizeFeatureZRange(feature: SketchFeature): SketchFeature {
     text: feature.kind === 'text' && feature.text
       ? {
         ...feature.text,
-        text: feature.text.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\s*\n+\s*/g, ' ').trim() || 'TEXT',
+        ...normalizeTextBlock(feature.text),
+        text: normalizeTextString(feature.text.text, !!feature.text.lines || !!feature.text.box) || 'TEXT',
         fontId: normalizeTextFontId(feature.text.fontId, feature.text.style),
         ...normalizedStencil(feature.text),
       }
@@ -148,8 +150,8 @@ export function normalizeFeatureDefinition(definition: FeatureDefinition): Featu
     ...(definition.canned !== undefined
       ? { canned: cloneCannedShapeData(definition.canned) }
       : {}),
-    ...(definition.text?.stencil !== undefined
-      ? { text: { ...definition.text, ...normalizedStencil(definition.text) } }
+    ...(definition.text && (definition.text.stencil !== undefined || usesTextBlock(definition.text))
+      ? { text: { ...definition.text, ...normalizedStencil(definition.text), ...normalizeTextBlock(definition.text) } }
       : {}),
     regionMaskMode: normalizeRegionMaskMode(definition.operation, definition.regionMaskMode),
   }
