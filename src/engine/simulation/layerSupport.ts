@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { asMarked } from './springTool'
 import type { ToolpathWarning } from '../toolpaths/warningCodes'
 import type { Operation, Point, Project, Tab } from '../../types/project'
 import { layerPieces } from '../toolpaths/layerProjection'
@@ -140,7 +141,7 @@ export function assessLayer(project: Project, index: number, cuts: LayerCut[]) {
     if (!tool || !toolpath.moves.length) continue
     const flipped = setups.find(s => s.id === operation.setupId)!.orientation.angleDeg === 180
     const normalized = normalizeToolForProject(tool, project)
-    const path = translatePathZ(toolpath, -low)
+    const path = translatePathZ(asMarked(project, operation, toolpath), -low)
     const item = {
       operationId: operation.id, operationName: operation.name, toolRef: tool.id, toolType: tool.type,
       toolRadius: normalized.radius, vBitAngle: normalized.vBitAngle, bowlTray: normalized.bowlTray,

@@ -370,8 +370,8 @@ export function normalizeOperation(rawOperation: Operation, project: Project, in
     } : {}),
   }
 
-  // Never silently retarget a plasma cut or half an inlay when saved geometry becomes open or missing.
-  if (normalized.kind === 'plasma_profile' || normalized.kind === 'inlay' || normalized.chainLink
+  // Never silently retarget a plasma cut, half an inlay or a moulding when saved geometry becomes open or missing.
+  if (normalized.kind === 'plasma_profile' || normalized.kind === 'inlay' || normalized.kind === 'moulding' || normalized.chainLink
     || project.operations.some((candidate) => candidate.chainLink?.rootId === normalized.id)) return normalized
 
   if (!isOperationTargetValid(project, normalized.kind, normalized.target)) {

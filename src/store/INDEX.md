@@ -70,6 +70,8 @@ Zustand store. The single source of truth for the current `.camj` project. **All
   - `shapeActionEligibility.ts` — shared join/cut selection eligibility (issue #522): `selectionQualifiesForImmediateJoin` decides whether a selection has already said enough to skip the join confirmation panel, `selectionQualifiesAsCutCutter` whether one selected feature is an unambiguous cutter. Every clause exists so the shortcut drops no member of the selection; anything failing falls back to the panel unchanged
   - `vcarveTargets.ts` — shared V-carve target eligibility predicate (issue #270 S2): `isVCarveCompatibleFeature` is the single source of truth for "can this feature be a V-carve machining target?"; used by UI hints, compatible selection, CAM panel validation, persisted target validation, and fallback target selection
   - `signCutTargets.ts` — which features the chamfer, fluting and inlay operations accept
+  - `decorativeDefaults.ts` — starting settings of the texture, prism, moulding and quick engrave operations
+  - `mouldingGroup.ts` — `buildMoulding` makes a moulding's clearing and finish cuts; `withMouldingInStep` keeps their shared settings and target equal
   - `inlayGroup.ts` — `buildInlay` makes an inlay's pocket and plug operations plus the plug's linked copy of the artwork; `withInlayGroupInStep` keeps their shared sizes equal
   - `referenceTransforms.ts` — feature/backdrop resize, rotate, mirror from reference geometry; corner fillet radius and application
   - `modelPlacement.ts` and `modelLayFlat.ts` — imported-model bounds, stock snapping and overhang, independent XY and Z centering, and shared rigid mesh placement for stock-axis Rotate, 3D axis alignment and Lay flat (#1246). `modelRestingPlane.ts` finds a broad supporting underside in the active stock frame by surface area. Lay flat drops the selection straight to the stock floor when there is no clear resting face.
@@ -155,6 +157,7 @@ Zustand store. The single source of truth for the current `.camj` project. **All
 - `updateFeatureOperationPropagation.test.ts` — P1b regression: operation change on a linked instance propagates to the definition + all siblings via updateFeature
 - `unitChange.test.ts` — explicit convert-vs-reinterpret project unit changes, history/undo behavior, and same-unit no-op coverage
 - `vcarveTargets.test.ts` — `isVCarveCompatibleFeature` predicate: closed subtract/line valid, open/invalid operations rejected (issue #270 S2)
+- `addMoulding.test.ts` — creating a moulding in one undo step and keeping its two cuts in step
 - `addInlay.test.ts` — creating an inlay in one undo step, keeping its operations in step, unit conversion, caching and project import
 - `setups.test.ts` — machining setups (issue #944): a 3.2 file and a 3.3 file saved before setups both load as one Top setup, every checked-in `.camj` does too, a project with a Bottom setup round-trips through save/open, files this build cannot honour are refused, the reconciler, and the store actions including undo; face-edit fixtures select the matching setup and assert actual resolved geometry changes. The header lists the mutations each assertion was checked against
 

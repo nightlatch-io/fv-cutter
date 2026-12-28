@@ -65,6 +65,10 @@ function operationKindLabel(kind: OperationKind): string {
     case 'chamfer': return translate('cam.opLabel.chamfer')
     case 'fluting': return translate('cam.opLabel.fluting')
     case 'inlay': return translate('cam.opLabel.inlay')
+    case 'texture': return translate('cam.opLabel.texture')
+    case 'prism': return translate('cam.opLabel.prism')
+    case 'moulding': return translate('cam.opLabel.moulding')
+    case 'quick_engrave': return translate('cam.opLabel.quickEngrave')
   }
 }
 
@@ -114,6 +118,8 @@ function operationSupportsCutDirection(kind: OperationKind): boolean {
     || kind === 'finish_surface_cleanup'
     || kind === 'chamfer'
     || kind === 'inlay'
+    || kind === 'prism'
+    || kind === 'quick_engrave'
   )
 }
 
@@ -422,6 +428,41 @@ function stockSizeSummary(project: Project): string {
   return `${lengthWithUnits(width, units)} x ${lengthWithUnits(height, units)} x ${lengthWithUnits(project.stock.thickness, units)}`
 }
 
+type LengthRow = (label: Parameters<typeof translate>[0], value: number) => OperationBookletRow
+
+const ENGRAVE_STRATEGY_KEYS = {
+  outline: 'cam.engrave.outline', offset: 'cam.engrave.offset', lines: 'cam.engrave.lines', crosshatch: 'cam.engrave.crosshatch',
+} as const
+
+function decorativeCutRows({ kind, carveDepth, texture, moulding, engrave }: Operation, length: LengthRow): OperationBookletRow[] {
+  const percent = (label: Parameters<typeof translate>[0], share: number) => ({ label: translate(label), value: `${formatNumber(share * 100, 0)}%` })
+  const enabled = (label: Parameters<typeof translate>[0], on: boolean) => (on ? [{ label: translate(label), value: translate('booklet.value.enabled') }] : [])
+  if (kind === 'moulding') {
+    if (!moulding) return []
+    return [
+      length('cam.moulding.allowance', moulding.allowance),
+      ...enabled('cam.moulding.cutFlatRegions', moulding.cutFlatRegions),
+      ...enabled('cam.moulding.sharpCorners', moulding.sharpCorners),
+    ]
+  }
+  const depth = length('booklet.label.carveDepth', carveDepth)
+  if (texture) {
+    return [
+      depth,
+      percent('cam.texture.minDepth', texture.minDepth),
+      ...(texture.pattern ? enabled('cam.texture.pattern', true) : [length('cam.texture.length', texture.length), length('cam.texture.rowSpacing', texture.rowSpacing)]),
+    ]
+  }
+  if (!engrave) return [depth]
+  return [
+    depth,
+    { label: translate('cam.engrave.strategy'), value: translate(ENGRAVE_STRATEGY_KEYS[engrave.strategy]) },
+    ...(engrave.strategy === 'outline' ? [] : [length('cam.engrave.spacing', engrave.spacing)]),
+    { label: translate('cam.engrave.passes'), value: String(engrave.passes) },
+    ...enabled('cam.engrave.spring', engrave.spring),
+  ]
+}
+
 function signCutRows(operation: Operation, tool: NormalizedTool | null, units: Units): OperationBookletRow[] {
   const length = (label: Parameters<typeof translate>[0], value: number) => ({ label: translate(label), value: lengthWithUnits(value, units) })
   if (operation.kind === 'fluting') {
@@ -444,6 +485,7 @@ function signCutRows(operation: Operation, tool: NormalizedTool | null, units: U
       { label: translate('cam.chamfer.line'), value: translate(operation.chamferLineEdge === 'top' ? 'cam.chamfer.lineTop' : 'cam.chamfer.lineBottom') },
     ]
   }
+  if (operation.kind !== 'inlay') return decorativeCutRows(operation, length)
   const { inlay } = operation
   if (!inlay) return []
   const { part, style, pocketDepth, plugDepth, surfaceGap, fitGap } = inlay
@@ -470,9 +512,9 @@ function settingRows(operation: Operation, project: Project, tool: NormalizedToo
   if (operation.kind === 'rotary_rough' || operation.kind === 'rotary_finish') {
     if (operation.kind === 'rotary_rough') rows.push({ label: translate('booklet.label.stepdown'), value: lengthWithUnits(operation.stepdown, units) })
     rows.push({ label: translate('booklet.label.stepover'), value: formatLength(operation.stepover, units, { maximumFractionDigits: 4 }) })
-  } else if (operation.kind !== 'follow_line' && operation.kind !== 'drilling') {
+  } else if (operation.kind !== 'follow_line' && operation.kind !== 'drilling' && operation.kind !== 'quick_engrave') {
     rows.push({ label: translate('booklet.label.stepdown'), value: lengthWithUnits(operation.stepdown, units) })
-    if (!isTrochoidalEdgeRoughing(operation) && operation.kind !== 'fluting' && !(operation.kind === 'chamfer' && tool?.type === 'v_bit')) {
+    if (!isTrochoidalEdgeRoughing(operation) && operation.kind !== 'fluting' && operation.kind !== 'texture' && operation.kind !== 'prism' && !(operation.kind === 'chamfer' && tool?.type === 'v_bit')) {
       rows.push({ label: translate('booklet.label.stepover'), value: formatLength(operation.stepover, units, { maximumFractionDigits: 4 }) })
     }
   }

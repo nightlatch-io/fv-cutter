@@ -35,6 +35,7 @@
  * be made for reads `unverified` with its reasons — it is never left out.
  */
 
+import { asMarked } from '../../engine/simulation/springTool'
 import { layerSupportWarnings } from '../../engine/simulation/layerSupport'
 import type { ToolpathWarning } from '../../engine/toolpaths/warningCodes'
 import { findOperationTool } from '../../toolPolicy'
@@ -236,7 +237,7 @@ export function internalReplayItem(project: Project, operation: Operation, toolp
     vBitAngle: normalized.vBitAngle,
     ...(normalized.bowlTray ? { bowlTray: normalized.bowlTray } : {}),
     ...(taperedBall ? { taperedBall } : {}),
-    toolpath,
+    toolpath: asMarked(project, operation, toolpath),
   }
 }
 
@@ -370,7 +371,7 @@ export async function runVerification(input: VerifyRunInput, options: VerifyRunO
         markUnverified(entry, [{ code: 'postFailed' }])
         stage.unverifiedOperations.add(operation.id)
       } else if (comparison === 'modelExported') {
-        stage.items.push(exportedReplayItem(internal, checked.motion))
+        stage.items.push(exportedReplayItem(internal, asMarked(project, operation, checked.motion)))
         if (checked.motion.status !== 'verified') {
           markUnverified(entry, motionReasons(checked.motion.reasons))
           stage.unverifiedOperations.add(operation.id)
@@ -384,7 +385,7 @@ export async function runVerification(input: VerifyRunInput, options: VerifyRunO
           markUnverified(entry, [...(parity.reason ? [{ code: parity.reason }] : []), ...motionReasons(motion.reasons)])
           stage.unverifiedOperations.add(operation.id)
         } else if (stockComparison) {
-          stage.exportedItems.push(exportedReplayItem(internal, motion))
+          stage.exportedItems.push(exportedReplayItem(internal, asMarked(project, operation, motion)))
         }
         entry.findings = parity.deviations.map((deviation, n) => {
           const point = view?.frame ? canonicalToSetupPoint(deviation.location, view.frame) : deviation.location

@@ -114,7 +114,7 @@ type PlanarRow = Exclude<OperationKind, 'plasma_profile' | 'rotary_rough' | 'rot
 
 const PLANAR_ROWS: PlanarRow[] = [
   'pocket', 'edge_route_inside', 'edge_route_outside', 'v_carve', 'v_carve_medial', 'follow_line',
-  'chamfer', 'fluting', 'inlay',
+  'chamfer', 'fluting', 'inlay', 'texture', 'prism', 'moulding', 'quick_engrave',
   'surface_clean', 'rough_surface', 'finish_surface', 'finish_surface_cleanup',
   'drilling:simple', 'drilling:peck', 'drilling:dwell', 'drilling:chip_breaking', 'drilling:helical', 'drilling:countersink',
 ]
@@ -152,6 +152,7 @@ function planarProject(units: Units, face: 'top' | 'bottom'): { project: Project
     feature('ring', circleProfile(len(30), len(10), len(5)), ...span(2), face, 'circle'),
     hole('vc', 48, 9, 4, 2),
     feature('line', openLine([{ x: len(4), y: len(20) }, { x: len(20), y: len(24) }, { x: len(26), y: len(20) }]), ...span(1), face, 'polygon'),
+    feature('section', openLine([{ x: len(30), y: len(18) }, { x: len(34), y: len(19) }]), ...span(1), face, 'polygon'),
     hole('d1', 6, 33, 1.25, 5),
     hole('d2', 12, 33, 1.25, 5),
     hole('bore', 20, 33, 2.5, 4),
@@ -196,6 +197,10 @@ function planarProject(units: Units, face: 'top' | 'bottom'): { project: Project
     stepover: 0.05,
     inlay: { groupId: 'inlay', part: 'pocket', style: 'v_carve', pocketDepth: len(2), plugDepth: len(1.5), surfaceGap: len(1), margin: len(3), fitGap: 0 },
   })
+  make('texture', 'texture', ['pocket'], 'ball', { carveDepth: len(1) })
+  make('prism', 'prism', ['vc'], 'vbit', { carveDepth: len(1) })
+  make('moulding', 'moulding', ['line', 'section'], 'ball', { pass: 'finish' })
+  make('quick_engrave', 'quick_engrave', ['vc'], 'vbit', { carveDepth: len(0.2) })
   make('surface_clean', 'surface_clean', ['boss'], 'flat', { stepdown: len(0.5) })
   make('rough_surface', 'rough_surface', ['model'], 'flat', { stepdown: len(2) })
   make('finish_surface', 'finish_surface', ['model'], 'ball', { stepover: 0.5 })
@@ -427,7 +432,7 @@ const KINDS: Record<OperationKind, true> = {
   plasma_profile: true, pocket: true, v_carve: true, v_carve_medial: true, edge_route_inside: true,
   edge_route_outside: true, surface_clean: true, rotary_rough: true, rotary_finish: true, rough_surface: true,
   finish_surface: true, finish_surface_cleanup: true, follow_line: true, drilling: true,
-  chamfer: true, fluting: true, inlay: true,
+  chamfer: true, fluting: true, inlay: true, texture: true, prism: true, moulding: true, quick_engrave: true,
 }
 for (const kind of Object.keys(KINDS)) {
   assert(Object.keys(EXPECTED).some((key) => key.split('|')[0].split(':')[0] === kind), `${kind} has a row in the table`)

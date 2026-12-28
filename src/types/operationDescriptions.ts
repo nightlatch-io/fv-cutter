@@ -56,6 +56,10 @@ export const OPERATION_DESCRIPTION_SEGMENT: Record<OperationDescriptionKind, str
   fluting: 'fluting',
   inlay: 'inlay',
   straight_inlay: 'straightInlay',
+  texture: 'texture',
+  prism: 'prism',
+  moulding: 'moulding',
+  quick_engrave: 'quickEngrave',
 }
 
 export const operationDescriptions: Record<OperationDescriptionKind, OperationDescription> = {
@@ -108,6 +112,54 @@ export const operationDescriptions: Record<OperationDescriptionKind, OperationDe
       'Works with closed lines and subtract shapes',
       'Adds two cuts that share one end mill',
       'Set the play between plug and pocket',
+    ],
+    exampleImageName: '',
+  },
+  texture: {
+    title: 'Texture',
+    shortSummary: 'Cover an area with random grooves',
+    fullDescription:
+      'Texture covers an area with short grooves of random length, depth and overlap, for a hand-carved look. It can also cut the selected shapes themselves, each at a random depth.',
+    keyPoints: [
+      'Select closed shapes to fill, or nothing for the whole board',
+      'A ball nose gives soft grooves and a V-bit gives sharp ones',
+      'The pattern stays the same until you ask for a new one',
+    ],
+    exampleImageName: '',
+  },
+  prism: {
+    title: 'Prism',
+    shortSummary: 'Slope the sides of a shape up to a ridge',
+    fullDescription:
+      'Prism gives a shape sloped sides that meet in a ridge, as on raised letters with a bevel. A V-bit runs along the outline and cuts the slope with its side.',
+    keyPoints: [
+      'Works with closed shapes and a V-bit',
+      'The angle of the slope comes from the V-bit',
+      'One button sets the depth for a full ridge',
+    ],
+    exampleImageName: '',
+  },
+  moulding: {
+    title: 'Moulding',
+    shortSummary: 'Sweep a cross-section along lines',
+    fullDescription:
+      'Moulding sweeps a cross-section along one or more lines, for frames, trims and borders. Draw the cross-section as an open line seen from the side; its first end sits on the line it follows.',
+    keyPoints: [
+      'Select the lines to follow first and the cross-section last',
+      'Adds a clearing cut and a finish that share their settings',
+      'Goes around the outside of a closed line, and on one side of an open one',
+    ],
+    exampleImageName: '',
+  },
+  quick_engrave: {
+    title: 'Quick engrave',
+    shortSummary: 'Mark shapes with fine shallow lines',
+    fullDescription:
+      'Quick engrave marks shapes at one shallow depth, as an outline or filled with fine lines. It suits plaques, metal and plastic, and spring-loaded tools such as a diamond drag bit.',
+    keyPoints: [
+      'Outlines take open and closed lines; fills take closed ones',
+      'Fill with offset, straight or crossed lines',
+      'Repeat the cut to make the mark stronger',
     ],
     exampleImageName: '',
   },

@@ -83,6 +83,10 @@ import { generateChamferToolpath } from './signCuts/chamfer'
 import { generateFlutingToolpath } from './signCuts/fluting'
 import { generateInlayToolpath, inlayCuts } from './signCuts/inlay'
 import { projectOntoModel } from './signCuts/modelProjection'
+import { generateMouldingToolpath } from './signCuts/moulding'
+import { generatePrismToolpath } from './signCuts/prism'
+import { generateQuickEngraveToolpath } from './signCuts/quickEngrave'
+import { generateTextureToolpath } from './signCuts/texture'
 import type { ToolpathResult } from './types'
 import type { ToolpathWarning } from './warningCodes'
 import type { Operation, Project } from '../../types/project'
@@ -568,6 +572,14 @@ function computeTopDownToolpath(
     result = applyClampWarnings(project, optimizeAndCapture(projectOntoModel(project, operation, generateFlutingToolpath(project, operation))), operation)
   } else if (operation.kind === 'inlay') {
     result = applyClampWarnings(project, optimizeAndCapture(projectOntoModel(project, operation, generateInlayToolpath(project, operation))), operation)
+  } else if (operation.kind === 'texture') {
+    result = applyClampWarnings(project, optimizeAndCapture(projectOntoModel(project, operation, generateTextureToolpath(project, operation))), operation)
+  } else if (operation.kind === 'prism') {
+    result = applyClampWarnings(project, optimizeAndCapture(projectOntoModel(project, operation, generatePrismToolpath(project, operation))), operation)
+  } else if (operation.kind === 'moulding') {
+    result = applyClampWarnings(project, optimizeAndCapture(projectOntoModel(project, operation, generateMouldingToolpath(project, operation))), operation)
+  } else if (operation.kind === 'quick_engrave') {
+    result = applyClampWarnings(project, optimizeAndCapture(generateQuickEngraveToolpath(project, operation)), operation)
   }
 
   if (!result) return null

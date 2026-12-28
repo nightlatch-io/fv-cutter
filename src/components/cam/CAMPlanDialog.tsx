@@ -61,6 +61,10 @@ function operationKindLabel(operation: Operation): string {
     case 'chamfer': return camT('cam.opLabel.chamfer')
     case 'fluting': return camT('cam.opLabel.fluting')
     case 'inlay': return camT('cam.opLabel.inlay')
+    case 'texture': return camT('cam.opLabel.texture')
+    case 'prism': return camT('cam.opLabel.prism')
+    case 'moulding': return camT('cam.opLabel.moulding')
+    case 'quick_engrave': return camT('cam.opLabel.quickEngrave')
   }
 }
 

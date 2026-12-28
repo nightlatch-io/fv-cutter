@@ -22,7 +22,8 @@ import { spacingToScallopHeight } from '../../engine/toolpaths/scallopHeight'
 import { roundScallopHeight } from '../../utils/scallopHeightFormat'
 import { defaultRetractOffset, defaultTool, isRotaryOperationKind, isSignCutKind } from '../../types/project'
 import { isConstruction, isMachinable, isRegion, sectionForOperation } from './featureRoles'
-import { isSignCutCompatibleFeature } from './signCutTargets'
+import { withDecorativeDefaults } from './decorativeDefaults'
+import { isSignCutCompatibleFeature, isSignCutTarget } from './signCutTargets'
 import { isVCarveCompatibleFeature } from './vcarveTargets'
 import { resolveProject } from './resolveFeatures'
 import type { ResolvedProject } from './resolveFeatures'
@@ -127,6 +128,14 @@ export function operationKindLabel(kind: OperationKind): string {
       return 'Fluting'
     case 'inlay':
       return 'Inlay'
+    case 'texture':
+      return 'Texture'
+    case 'prism':
+      return 'Prism'
+    case 'moulding':
+      return 'Moulding'
+    case 'quick_engrave':
+      return 'Quick engrave'
   }
 }
 
@@ -277,12 +286,13 @@ export function isOperationTargetValidResolved(project: ResolvedProject, kind: O
       && regionFeatures.every((feature) => feature.sketch.profile.closed)
   }
 
+  // A texture without a chosen shape covers the whole board.
+  if (kind === 'texture' && target.source === 'stock') return true
+
   if (isSignCutKind(kind)) {
     if (target.source !== 'features' || target.featureIds.length === 0) return false
-    return target.featureIds.every((featureId) => {
-      const feature = project.features.find((entry) => entry.id === featureId)
-      return feature !== undefined && isSignCutCompatibleFeature(kind, feature)
-    })
+    const features = target.featureIds.map((featureId) => project.features.find((entry) => entry.id === featureId))
+    return isSignCutTarget(kind, features)
   }
 
   if (kind === 'v_carve' || kind === 'v_carve_medial') {
@@ -437,7 +447,7 @@ export function defaultOperationForTarget(
     : (project.stock.thickness > 0 ? project.stock.thickness : convertLength(1, 'mm', project.meta.units))
   const finishTipDiameter = toolTipDiameter(tool)
 
-  return {
+  const operation: Operation = {
     id: `op${index + 1}`,
     name: defaultOperationName(kind, pass, project.operations),
     description: '',
@@ -525,6 +535,7 @@ export function defaultOperationForTarget(
       retractHeight: defaultRetractOffset(project.meta.units),
     } : {}),
   }
+  return isSignCutKind(kind) ? withDecorativeDefaults(project, operation, tool) : operation
 }
 
 export function fallbackOperationTarget(authoritativeProject: Project, kind: OperationKind): OperationTarget {
@@ -553,6 +564,8 @@ export function fallbackOperationTarget(authoritativeProject: Project, kind: Ope
       : { source: 'stock' }
   }
 
+  if (kind === 'texture') return { source: 'stock' }
+  if (kind === 'moulding') return { source: 'features', featureIds: [] }
   if (isSignCutKind(kind)) {
     const first = project.features.find((feature) => isSignCutCompatibleFeature(kind, feature))
     return first ? { source: 'features', featureIds: [first.id] } : { source: 'stock' }

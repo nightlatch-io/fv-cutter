@@ -49,6 +49,7 @@ import {
 } from '../../engine/toolpaths'
 import type { ToolpathResult } from '../../engine/toolpaths'
 import { inlaySiblingInputs } from '../../engine/toolpaths/signCuts/inlay'
+import { mouldingSiblingInputs } from '../../engine/toolpaths/signCuts/moulding'
 import {
   rotaryPrecedingRoughs,
   type RotaryRoughDependency,
@@ -198,6 +199,9 @@ export function operationComputationEquals(a: Operation, b: Operation): boolean 
     && (a.useSelectionOrder ?? false) === (b.useSelectionOrder ?? false)
     && a.fluteReverse === b.fluteReverse
     && projectsEqual(a.inlay ?? null, b.inlay ?? null)
+    && projectsEqual(a.texture ?? null, b.texture ?? null)
+    && projectsEqual(a.moulding ?? null, b.moulding ?? null)
+    && projectsEqual(a.engrave ?? null, b.engrave ?? null)
     && a.stockToLeaveRadial === b.stockToLeaveRadial
     && a.stockToLeaveAxial === b.stockToLeaveAxial
     && a.finishWalls === b.finishWalls
@@ -373,6 +377,8 @@ export function cacheInputsValid(
     || !operationComputationEquals(inputs.operation, operation)
     // An inlay cut is shaped by the cutters of the inlay's other operations.
     || (operation.inlay && !projectsEqual(inlaySiblingInputs(inputs.project, operation), inlaySiblingInputs(project, operation)))
+    // A moulding's finish leaves out what its clearing cut finished.
+    || (operation.moulding && !projectsEqual(mouldingSiblingInputs(inputs.project, operation), mouldingSiblingInputs(project, operation)))
     || inputs.stock !== project.stock
     || (project.stock.shaped && inputs.project.origin.z !== project.origin.z)
     || inputs.clamps !== project.clamps

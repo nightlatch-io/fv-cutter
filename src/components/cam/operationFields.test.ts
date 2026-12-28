@@ -71,6 +71,10 @@ const ALL_KINDS: OperationKind[] = [
   'chamfer',
   'fluting',
   'inlay',
+  'texture',
+  'prism',
+  'moulding',
+  'quick_engrave',
 ]
 
 const ALL_PASSES: OperationPass[] = ['rough', 'finish']
@@ -151,9 +155,22 @@ function everyOperationShape(): Operation[] {
     makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'v_carve' } }),
     makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'straight' } }),
     makeOperation({ kind: 'inlay', inlay: { ...inlay, style: 'straight', stepDepth: 2, stepWidth: 3 } }),
+    ...[false, true].map((pattern) => makeOperation({ kind: 'texture', texture: { ...TEXTURE, pattern } })),
+    ...ALL_PASSES.map((pass) => makeOperation({ kind: 'moulding', pass, moulding: MOULDING })),
+    ...(['outline', 'offset', 'lines', 'crosshatch'] as const).map((strategy) => makeOperation({ kind: 'quick_engrave', engrave: { ...ENGRAVE, strategy } })),
   )
   return shapes
 }
+
+const TEXTURE = {
+  seed: 1, pattern: false, rampEnds: true, minDepth: 0.5, length: 10, minLength: 0.5,
+  overlap: 0.2, overlapVariation: 0.5, rowSpacing: 3, wander: 0.1, angle: 0, boundaryOffset: 0,
+}
+const MOULDING = {
+  groupId: 'moulding', flipRail: false, reverseProfile: false, varyStepover: true, cutFlatRegions: true, skipFlatRegions: true,
+  sharpCorners: false, boundaryOffset: 0, autoBoundaryOffset: true, rampDistance: 0, allowance: 0.5,
+}
+const ENGRAVE = { strategy: 'outline' as const, angle: 0, spacing: 1, outlinePass: 'none' as const, passes: 1, spring: false, lineWidth: 0.05 }
 
 function testSignCutsShowOnlyWhatTheyUse() {
   const tool = (type: 'v_bit' | 'ball_endmill') => ({ ...defaultTool('mm', 1), type })
@@ -166,7 +183,7 @@ function testSignCutsShowOnlyWhatTheyUse() {
   assert(!visible(chamfer, 'ball_endmill').includes('chamferOvercut'), 'overcut belongs to the V-bit')
   assert(visible(makeOperation({ kind: 'fluting', fluteRamp: 'start' }), 'ball_endmill').includes('fluteRampPercent'), 'a partial ramp has a length')
   assert(!visible(makeOperation({ kind: 'fluting', fluteRamp: 'full' }), 'ball_endmill').includes('fluteRampPercent'), 'a full ramp has no length')
-  for (const kind of ['chamfer', 'fluting', 'inlay'] as const) {
+  for (const kind of ['chamfer', 'fluting', 'inlay', 'texture', 'prism', 'moulding', 'quick_engrave'] as const) {
     const fields = visible(makeOperation({ kind }), 'v_bit')
     assert(!fields.includes('pass') && !fields.includes('stockToLeaveRadial'), `${kind} offers no pass choice and no stock to leave`)
   }

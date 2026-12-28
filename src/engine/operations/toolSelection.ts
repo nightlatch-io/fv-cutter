@@ -68,6 +68,9 @@ function hasAutoToolCeiling(kind: OperationKind): boolean {
     case 'follow_line':
     case 'fluting':
     case 'inlay':
+    case 'texture':
+    case 'moulding':
+    case 'quick_engrave':
     case 'rough_surface':
     case 'rotary_rough':
     case 'rotary_finish':
@@ -82,6 +85,7 @@ function hasAutoToolCeiling(kind: OperationKind): boolean {
     case 'v_carve_medial':
     case 'surface_clean':
     case 'chamfer':
+    case 'prism':
       return false
   }
 }
@@ -97,6 +101,7 @@ export function preferredToolTypes(kind: OperationKind): ToolType[] {
     case 'v_carve':
     case 'v_carve_medial':
     case 'chamfer':
+    case 'prism':
       return ['v_bit']
     case 'drilling':
       // The engine only warns (not errors) when a non-drill bit is used, and the
@@ -110,6 +115,12 @@ export function preferredToolTypes(kind: OperationKind): ToolType[] {
       return ['ball_endmill', 'tapered_ball_endmill', 'flat_endmill']
     case 'fluting':
       return ['ball_endmill', 'v_bit', 'flat_endmill']
+    case 'texture':
+      return ['ball_endmill', 'v_bit', 'flat_endmill']
+    case 'moulding':
+      return ['ball_endmill', 'flat_endmill', 'v_bit']
+    case 'quick_engrave':
+      return ['v_bit', 'ball_endmill', 'flat_endmill']
     case 'inlay':
       return ['v_bit', 'flat_endmill']
     case 'rough_surface':

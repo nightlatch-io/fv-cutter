@@ -20,14 +20,16 @@ import { convertLength } from './utils/units'
 
 /** #957 owns the operation itself; this boundary is ready for its working name. */
 export function isToolCompatibleWithOperation(tool: Pick<Tool, 'type'>, kind: OperationKind | 'plasma_profile'): boolean {
-  if (tool.type === 'bowl_tray') return kind === 'pocket' || kind === 'follow_line'
+  if (tool.type === 'bowl_tray') return kind === 'pocket' || kind === 'follow_line' || kind === 'moulding'
   if (tool.type === 'point_roundover') return kind === 'follow_line'
-  if (tool.type === 'tapered_ball_endmill') return kind === 'finish_surface'
+  if (tool.type === 'tapered_ball_endmill') return kind === 'finish_surface' || kind === 'moulding' || kind === 'texture'
   if (isRotaryOperationKind(kind)) return tool.type === 'ball_endmill' || tool.type === 'flat_endmill'
   if (kind === 'plasma_profile') return tool.type === 'plasma'
   if (tool.type === 'plasma') return false
   if (kind === 'chamfer') return tool.type === 'v_bit' || tool.type === 'ball_endmill'
   if (kind === 'inlay') return tool.type === 'v_bit' || tool.type === 'flat_endmill'
+  if (kind === 'prism') return tool.type === 'v_bit'
+  if (kind === 'texture' || kind === 'moulding' || kind === 'quick_engrave') return tool.type !== 'drill'
   return true
 }
 
@@ -36,7 +38,8 @@ export function supportsPointRoundover(project: Project, operation: Operation): 
 }
 
 export function supportsTaperedBall(project: Project, operation: Operation): boolean {
-  return project.meta.projectType !== 'plasma' && operation.kind === 'finish_surface'
+  return project.meta.projectType !== 'plasma'
+    && (operation.kind === 'finish_surface' || operation.kind === 'moulding' || operation.kind === 'texture')
 }
 
 /** Resolve only tools belonging to the operation's machining family. */

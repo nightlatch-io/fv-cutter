@@ -52,14 +52,14 @@ export function chamferDepth(width: number, angle: number): number {
 /** Spacing of the passes in a layer, as a share of the layer's width on the slope. Aspire uses the same. */
 const LAYER_SPACING = 1.4
 
-interface ChamferPass {
+export interface ChamferPass {
   /** Distance of the tool centre from the drawn line, towards the deep side of the slope. */
   offset: number
   /** Depths of the tool tip below the surface, shallowest first. */
   depths: number[]
 }
 
-function chamferPasses(operation: Operation, tool: NormalizedTool, width: number, angle: number): ChamferPass[] {
+export function chamferPasses(operation: Pick<Operation, 'chamferLineEdge' | 'chamferOvercut' | 'stepdown' | 'stepover'>, tool: NormalizedTool, width: number, angle: number): ChamferPass[] {
   // The drawn line is the slope's deep edge unless it marks the top.
   const deepEdge = operation.chamferLineEdge === 'top' ? width : 0
   const depth = chamferDepth(width, angle)

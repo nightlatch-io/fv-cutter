@@ -101,7 +101,7 @@ for (const kind of ['pocket', 'follow_line', 'drilling'] as const) {
   assert(aroundKinds.includes(kind), `Around still offers ${kind}`)
 }
 // A plasma cut goes through a flat plate; it does not belong on the sheet.
-assert(!aroundKinds.some((kind) => ['chamfer', 'fluting', 'inlay'].includes(kind)), 'the sign cuts have no wrapped form')
+assert(!aroundKinds.some((kind) => ['chamfer', 'fluting', 'inlay', 'texture', 'prism', 'moulding', 'quick_engrave'].includes(kind)), 'the sign cuts have no wrapped form')
 {
   const flat = operationAddEntries(ROUND, noSelection(), 'router', 'top').map(({ kind }) => kind)
   assert(flat.indexOf('straight_inlay') === flat.indexOf('inlay') + 1 && flat.includes('inlay'), 'both inlay styles are listed together')

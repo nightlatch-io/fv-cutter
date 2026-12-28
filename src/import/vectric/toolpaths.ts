@@ -49,6 +49,8 @@ export interface VectricToolRecord {
   rpm: number
   /** Included angle in degrees, V-bits only. */
   vBitAngle: number | null
+  /** Spring-loaded engraving bits only, from the tool's name, in the tool's own units. */
+  lineWidth?: number
   /** Tapered ball noses only. The archive has no tip size, so it comes from the tool's name. */
   taper?: TaperedTip
 }
@@ -147,9 +149,20 @@ function findSettingsRuns(bytes: Uint8Array, view: DataView, strings: ArchiveStr
   return runs
 }
 
+/** A diamond point on a spring, used by quick engrave. */
+export const DRAG_TOOL_CLASS = 'mcDiamondDragTool'
+
+/** Width of the marked line as the tool's name gives it, such as `0.002" Line Width`, in the tool's units. */
+export function namedLineWidth(name: string, inMm: boolean): number | null {
+  const found = /(\d*\.?\d+)\s*(mm|")?\s*line width/i.exec(name)
+  if (!found) return null
+  const unitIsMm = found[2] ? found[2].toLowerCase() === 'mm' : inMm
+  return Number(found[1]) * (unitIsMm === inMm ? 1 : inMm ? 25.4 : 1 / 25.4)
+}
+
 function shapeForClass(className: string | null): VectricToolShape | null {
   if (className === 'mcEndMillTool') return 'flat_endmill'
-  if (className === 'mcVBitTool') return 'v_bit'
+  if (className === 'mcVBitTool' || className === DRAG_TOOL_CLASS) return 'v_bit'
   if (className === 'mcBallNoseTool') return 'ball_endmill'
   if (className === 'mcDrillTool' || className === 'mcThroughDrillTool') return 'drill'
   if (className === 'mcRadiusedEngravingTool') return 'tapered_ball_endmill'
@@ -271,6 +284,10 @@ function nameToolClasses(tools: LocatedTool[]): void {
       else tool.shape = null
     }
     if (tool.shape !== 'v_bit') tool.vBitAngle = null
+    if (tool.className === DRAG_TOOL_CLASS) {
+      const lineWidth = namedLineWidth(tool.name, tool.inMm)
+      if (lineWidth) tool.lineWidth = lineWidth
+    }
   }
 }
 

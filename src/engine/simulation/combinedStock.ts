@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { asMarked } from './springTool'
 import { translatePathZ } from '../toolpaths/bandFrame'
 import type { MachiningSetup, Project } from '../../types/project'
 import { findOperationTool } from '../../toolPolicy'
@@ -59,7 +60,7 @@ export function withStartingStock(project: Project, setup: MachiningSetup, paths
       if (!path || !tool) continue
       const source = project.setups.find(s => s.id === op.setupId)
       const reverse = source?.orientation.angleDeg !== setup.orientation.angleDeg
-      const local = translatePathZ(toolpathInSetupFrame(path, frame), -base)
+      const local = translatePathZ(toolpathInSetupFrame(asMarked(project, op, path), frame), -base)
       const normalized = normalizeToolForProject(tool, project)
       const item: SimulationReplayItem = {
         operationId: op.id, operationName: op.name, toolRef: tool.id, toolType: tool.type,

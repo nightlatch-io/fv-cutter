@@ -97,6 +97,10 @@ const AROUND_HIDDEN_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([
   'chamfer',
   'fluting',
   'inlay',
+  'texture',
+  'prism',
+  'moulding',
+  'quick_engrave',
 ])
 
 /** Every kind the panel can author, in catalogue order (the 2D kinds first). */
@@ -112,6 +116,10 @@ const ADD_MENU_KINDS: readonly OperationKind[] = [
   'chamfer',
   'fluting',
   'inlay',
+  'texture',
+  'prism',
+  'moulding',
+  'quick_engrave',
   'rough_surface',
   'finish_surface_cleanup',
   'finish_surface',
@@ -155,6 +163,14 @@ export function operationAddButtonLabel(kind: OperationKind): string {
       return camT('cam.opLabel.fluting')
     case 'inlay':
       return camT('cam.opDesc.inlay.title')
+    case 'texture':
+      return camT('cam.opLabel.texture')
+    case 'prism':
+      return camT('cam.opLabel.prism')
+    case 'moulding':
+      return camT('cam.opLabel.moulding')
+    case 'quick_engrave':
+      return camT('cam.opLabel.quickEngrave')
   }
 }
 

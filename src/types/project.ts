@@ -944,10 +944,15 @@ export type OperationKind =
   | 'chamfer'
   | 'fluting'
   | 'inlay'
+  | 'texture'
+  | 'prism'
+  | 'moulding'
+  | 'quick_engrave'
 
 /** Kinds that cut flat work only: they have no wrapped form on a round bar. */
 export function isSignCutKind(kind: OperationKind): boolean {
   return kind === 'chamfer' || kind === 'fluting' || kind === 'inlay'
+    || kind === 'texture' || kind === 'prism' || kind === 'moulding' || kind === 'quick_engrave'
 }
 
 export function isRotaryOperationKind(kind: OperationKind): boolean {
@@ -1098,6 +1103,86 @@ export interface InlaySettings {
   stepWidth?: number
 }
 
+/**
+ * Settings of a texture cut; lengths in project units, shares from 0 to 1. The
+ * greatest groove depth is the operation's `carveDepth`.
+ */
+export interface TextureSettings {
+  /** Picks one of the random patterns; the same seed always gives the same cut. */
+  seed: number
+  /** Cut the selected shapes themselves instead of filling them with grooves. */
+  pattern: boolean
+  /** Pattern only: rise out of the material at both ends of each shape. */
+  rampEnds: boolean
+  /** Shallowest groove as a share of the depth. */
+  minDepth: number
+  /** Longest groove. */
+  length: number
+  /** Shortest groove as a share of `length`. */
+  minLength: number
+  /** Furthest a groove reaches back over the one before it, as a share of that groove. */
+  overlap: number
+  /** How much the overlap varies: 0 = always `overlap`, 1 = anything down to none. */
+  overlapVariation: number
+  /** Distance between rows of grooves. */
+  rowSpacing: number
+  /** How far groove ends stray sideways, as a share of `rowSpacing`. */
+  wander: number
+  /** Direction of the rows in degrees, as `pocketAngle`. */
+  angle: number
+  /** Grows the filled area; negative shrinks it. */
+  boundaryOffset: number
+}
+
+/**
+ * Settings of a moulding: a cross-section swept along rails. The clearing cut
+ * (`pass: 'rough'`) and the finish of one moulding share a `groupId`, and the
+ * store keeps their settings equal. Lengths in project units.
+ */
+export interface MouldingSettings {
+  groupId: string
+  /** The target shape used as cross-section; the last target when absent or no longer selected. */
+  profileId?: string
+  /** Travel each rail from its other end, which puts the moulding on the other side of an open rail. */
+  flipRail: boolean
+  /** Hang the cross-section on the rail by its other end. */
+  reverseProfile: boolean
+  /** Space the finishing passes evenly along the surface instead of evenly seen from above. */
+  varyStepover: boolean
+  /** Clearing: cut flat parts of the cross-section to their exact depth. */
+  cutFlatRegions: boolean
+  /** Finish: leave out flat parts that the clearing cut finished. */
+  skipFlatRegions: boolean
+  /** Keep outside corners of the rail sharp instead of rolling around them. */
+  sharpCorners: boolean
+  /** Continue this far past the outer edge. */
+  boundaryOffset: number
+  /** Continue just far enough past the outer edge for the cutter to finish it; replaces `boundaryOffset`. */
+  autoBoundaryOffset: boolean
+  /** Clearing: ramp in over this distance. 0 = plunge. */
+  rampDistance: number
+  /** Clearing: material left for the finish. */
+  allowance: number
+}
+
+export type EngraveStrategy = 'outline' | 'offset' | 'lines' | 'crosshatch'
+
+/** Settings of a quick engrave, all lengths in project units. The depth is the operation's `carveDepth`. */
+export interface QuickEngraveSettings {
+  strategy: EngraveStrategy
+  /** Direction of the fill lines in degrees, as `pocketAngle`. */
+  angle: number
+  /** Distance between fill lines. */
+  spacing: number
+  /** Whether a fill also follows the outline. */
+  outlinePass: 'none' | 'first' | 'last'
+  passes: number
+  /** The cutter is held by a spring, such as a diamond drag bit: the depth presses it down, and every pass goes to full depth. */
+  spring: boolean
+  /** Spring only: width of the line the tool leaves, for the simulation. */
+  lineWidth: number
+}
+
 export interface Operation {
   id: string
   /** Present on a pass owned by an earlier operation in the ordered operation list. */
@@ -1240,9 +1325,12 @@ export interface Operation {
   /** Fluting only: starts at the other end of each line. */
   fluteReverse?: boolean
   inlay?: InlaySettings
-  /** Fluting and inlay: lower the cut onto the 3D model, so depths count from its surface. */
+  texture?: TextureSettings
+  moulding?: MouldingSettings
+  engrave?: QuickEngraveSettings
+  /** Sign cuts except chamfer and quick engrave: lower the cut onto the 3D model, so depths count from its surface. */
   projectOntoModel?: boolean
-  /** Chamfer and fluting: cut the shapes in the order they were selected instead of the shortest route. */
+  /** Chamfer, fluting, prism, quick engrave and texture patterns: cut the shapes in the order they were selected instead of the shortest route. */
   useSelectionOrder?: boolean
   stockToLeaveRadial: number
   stockToLeaveAxial: number

@@ -20,11 +20,11 @@ import { readFileSync } from 'node:fs'
 import { computeOperationToolpath } from '../../engine/toolpaths/generateOperation'
 import { selectedShapesProject } from '../../engine/toolpaths/selectedShapes'
 import { projectWithFeatures } from '../../test/projectFixtures'
-import { circleProfile, newProject, polygonProfile, rectProfile, type FeatureFolder, type Project, type SketchFeature } from '../../types/project'
+import { circleProfile, newProject, polygonProfile, rectProfile, type FeatureFolder, type Point, type Project, type SketchFeature } from '../../types/project'
 import { syncFeatureTreeProject } from '../../store/helpers/normalize'
 import { CfbArchive, byteSliceSourceFromBytes } from './cfb'
 import { addVectricOperations, planVectricToolpaths, type VectricToolpathPlan } from './toolpathOperations'
-import { isToolpath, parseVectricToolpaths, taperedTip, toolpathName, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
+import { isToolpath, namedLineWidth, parseVectricToolpaths, taperedTip, toolpathName, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
 
 const PROFILED_GUID = 'e20c66e139c6b54ebb843e6e1d30c076'
 
@@ -51,6 +51,11 @@ function square(id: string, x: number, y: number, size: number): SketchFeature {
     id, name: id, kind: 'rect', folderId: null, operation: 'line', visible: true, locked: false, z_top: 1, z_bottom: 0,
     sketch: { profile: rectProfile(x, y, size, size), origin: { x: 0, y: 0 }, orientationAngle: 90, dimensions: [], constraints: [] },
   }
+}
+
+function openShape(id: string, points: Point[]): SketchFeature {
+  const shape = square(id, 0, 0, 1)
+  return { ...shape, kind: 'polygon', sketch: { ...shape.sketch, profile: { start: points[0], segments: points.slice(1).map((to) => ({ type: 'line', to })), closed: false } } }
 }
 
 /** Runs both steps on a 10 x 10 x 1 inch board; each shape's GUID equals its id. */
@@ -225,6 +230,83 @@ test('a chamfer keeps its size, side and edge', () => {
   assert.deepEqual([chamfer.kind, chamfer.chamferSide, chamfer.chamferLineEdge], ['chamfer', 'inside', 'top'])
   assert.ok(Math.abs(chamfer.chamferWidth! - 0.4 * Math.tan(Math.PI / 6)) < 1e-6)
   assert.ok(Math.abs(lowestZ(project, 0) - 0.4) < 1e-6)
+})
+
+test('a texture keeps its sizes and shares', () => {
+  const texture = (settings: Record<string, VectricSetting>, shapes = [square('a', 2, 2, 4)]) => convert(shapes, [toolpath('Texture', 'TextureForm', {
+    EditingDialog: 'TextureForm', _tpdInMM: true, _tpdStartDepth: 2.54, _tpdLength_Value: 50.8, _tpdLength_MinRatio: 0.52, _tpdDepth_Value: 5.08, _tpdDepth_MinRatio: 0.25,
+    _tpdStepover_Value: 2.54, _tpdStepover_MaxRatio: 0.2, _tpdOverlap_Value: 0.1, _tpdOverlap_MinRatio: 0.5, _tpdAngle_Value: 30, _tpdBoundaryOffsetDist: 0, ...settings,
+  }, shapes.map(({ id }) => id), { ...END_MILL, className: 'mcBallNoseTool', shape: 'ball_endmill' })])
+  const { plan, project } = texture({})
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  const [operation] = project.operations
+  assert.deepEqual([operation.kind, operation.carveDepth, operation.stepdown], ['texture', 0.2, 0.2])
+  assert.deepEqual(operation.texture, {
+    seed: 1, pattern: false, rampEnds: false, minDepth: 0.25, length: 2, minLength: 0.52, overlap: 0.1, overlapVariation: 0.5, rowSpacing: 0.1, wander: 0.2, angle: 30, boundaryOffset: 0,
+  })
+  const lowest = lowestZ(project, 0)
+  assert.ok(lowest >= 0.7 - 1e-6 && lowest < 0.8, `starts at the start depth: ${lowest}`)
+
+  const lines = texture({ _tpdSelectionIsPattern: true, _tpdRampAlong: true }, [openShape('a', [{ x: 1, y: 1 }, { x: 4, y: 2 }])])
+  assert.deepEqual(codes(lines.plan), ['toolpaths-converted'])
+  assert.deepEqual([lines.project.operations[0].texture!.pattern, lines.project.operations[0].texture!.rampEnds], [true, true])
+})
+
+test('the clearing cut and the finish of a moulding stay together', () => {
+  const settings = {
+    EditingDialog: 'uiExtrudedToolpathForm', _spdInMM: false, _spdStartDepth: 0.1, _spdCutDepth: 0, _spdUseClearance: true, _spdUseSharp: true, _spdDoRamping: true, _spdRampDistance: 0.5,
+    _spdVaryStepover: true, _spdCutFlatRegions: true, _spdSkipFlatRegion: false, _spdRoughingAllowance: 0.04, _spdBoundaryOffset: 0.13, _spdAutoBoundaryOffset: false,
+  }
+  const ball: VectricToolRecord = { ...END_MILL, className: 'mcBallNoseTool', shape: 'ball_endmill' }
+  // Aspire runs along an open rail with the moulding on the right: here down the board, so to the left.
+  const rail = openShape('rail', [{ x: 5, y: 1 }, { x: 5, y: 9 }])
+  const section = openShape('section', [{ x: 8, y: 2 }, { x: 9, y: 2.5 }])
+  const pair = (name: string) => [
+    toolpath(name, 'RoughingToolpath', settings, ['rail', 'section']),
+    // The finish of some files names other shapes; its clearing cut has the right ones.
+    toolpath(name, 'FinishingToolpath', settings, ['section'], ball),
+  ]
+  const { plan, project } = convert([rail, section], [...pair('Moulding'), ...pair('Moulding')])
+  assert.deepEqual(codes(plan), ['toolpaths-converted'])
+  assert.deepEqual(project.operations.map(({ pass, moulding }) => [pass, moulding!.groupId]), [
+    ['rough', 'moulding'], ['finish', 'moulding'], ['rough', 'moulding 2'], ['finish', 'moulding 2'],
+  ])
+  const { moulding } = project.operations[1]
+  assert.deepEqual([moulding!.sharpCorners, moulding!.rampDistance, moulding!.allowance, moulding!.boundaryOffset, moulding!.skipFlatRegions], [true, 0.5, 0.04, 0.13, false])
+  assert.ok(Math.abs(lowestZ(project, 1) - 0.4) < 1e-3, `${lowestZ(project, 1)}`)
+  const cuts = computeOperationToolpath(project, project.operations[1])!.result.moves.filter(({ kind }) => kind === 'cut').map(({ to }) => to.x)
+  assert.ok(Math.min(...cuts) < 4 && Math.max(...cuts) < 5.2, 'on the right of the rail')
+
+  assert.deepEqual(codes(convert([square('a', 1, 1, 3), square('b', 5, 5, 3)], [toolpath('Moulding', 'FinishingToolpath', settings, ['a', 'b'])]).plan), ['toolpath-no-shapes'])
+})
+
+test('a quick engrave keeps its lines and its spring-loaded tool', () => {
+  const drag: VectricToolRecord = { ...V_BIT, className: 'mcDiamondDragTool', vBitAngle: 90, lineWidth: 0.002 }
+  const engrave = (type: string, settings: Record<string, VectricSetting>, tool = drag) => convert([square('a', 2, 2, 4)], [toolpath('Engrave', type, settings, ['a'], tool)])
+  const outline = engrave('Profile On', { _ppdInMM: false, _ppdCutDepth: 0.04, _ppdDoEngraving: true, _ppdEngravingStepover: 0.01, _ppdUseNoseCone: true, _ppdNumNoseConePasses: 3 })
+  assert.deepEqual(codes(outline.plan), ['toolpaths-converted'])
+  const [operation] = outline.project.operations
+  assert.equal(operation.kind, 'quick_engrave')
+  assert.deepEqual(operation.engrave, { strategy: 'outline', angle: 0, spacing: 0.01, outlinePass: 'none', passes: 3, spring: true, lineWidth: 0.002 })
+  assert.ok(Math.abs(lowestZ(outline.project, 0) - 0.96) < 1e-6)
+
+  const fill = { _pkpdInMM: false, _pkpdCutDepth: 0.04, _pkpdDoEngraving: true, _pkpdEngravingStepover: 0.02, _pkpdRasterAngle: 45, _pkpdProfilePassType: 2 }
+  const strategy = (settings: Record<string, VectricSetting>) => engrave('Pocket', { ...fill, ...settings }, V_BIT).project.operations[0].engrave!
+  assert.equal(strategy({ _pkpdDoRaster: false }).strategy, 'offset')
+  assert.deepEqual([strategy({ _pkpdDoRaster: true }).strategy, strategy({ _pkpdDoRaster: true }).spring], ['lines', false])
+  assert.equal(strategy({ _pkpdDoRaster: true, _pkpdDo2ndRaster: true }).strategy, 'crosshatch')
+})
+
+test('a prism is reported, not mistaken for a V-carve', () => {
+  const { plan, project } = convert([square('a', 2, 2, 4)], [toolpath('Prism', 'uiPrismForm', { EditingDialog: 'uiPrismForm', _vcpdStartDepth: 0, _vcpdFlatDepth: 0.5 }, ['a'], V_BIT)])
+  assert.deepEqual(codes(plan), ['toolpath-unsupported'])
+  assert.equal(project.operations.length, 0)
+})
+
+test('a spring-loaded tool gives its line width in its name', () => {
+  assert.equal(namedLineWidth('Diamond Drag (90.0° - 1/8" - 0.002" Line Width)', false), 0.002)
+  assert.ok(Math.abs(namedLineWidth('Diamond Drag (0.05 mm Line Width)', false)! - 0.05 / 25.4) < 1e-9)
+  assert.equal(namedLineWidth('Diamond Drag', false), null)
 })
 
 test('a tapered ball nose gets its tip from its name', () => {

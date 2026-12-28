@@ -127,6 +127,10 @@ export const OPERATION_PATTERN_SUPPORT: Readonly<Record<OperationKind, Operation
   chamfer: null,
   fluting: null,
   inlay: null,
+  texture: null,
+  prism: null,
+  moulding: null,
+  quick_engrave: null,
   edge_route_inside: null,
   edge_route_outside: null,
   // Roughing clears area a level at a time (issue #614 measured 0% sloped cuts

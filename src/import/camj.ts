@@ -649,6 +649,14 @@ export function mergeCamjFolders(input: MergeCamjFoldersInput): MergeCamjFolders
     inlayGroupIds.push(groupId)
     inlayGroups.set(inlay.groupId, groupId)
   }
+  const mouldingGroupIds = currentProject.operations.flatMap(({ moulding }) => (moulding ? [moulding.groupId] : []))
+  const mouldingGroups = new Map<string, string>()
+  for (const { moulding } of operationsToImport) {
+    if (!moulding || mouldingGroups.has(moulding.groupId)) continue
+    const groupId = uniqueName(moulding.groupId, mouldingGroupIds)
+    mouldingGroupIds.push(groupId)
+    mouldingGroups.set(moulding.groupId, groupId)
+  }
   for (const operation of operationsToImport) {
     const newOpId = operationIds.get(operation.id)
     if (newOpId === undefined) continue
@@ -692,6 +700,13 @@ export function mergeCamjFolders(input: MergeCamjFoldersInput): MergeCamjFolders
       } : {}),
       id: newOpId,
       ...(operation.inlay ? { inlay: { ...operation.inlay, groupId: inlayGroups.get(operation.inlay.groupId) ?? operation.inlay.groupId } } : {}),
+      ...(operation.moulding ? {
+        moulding: {
+          ...operation.moulding,
+          groupId: mouldingGroups.get(operation.moulding.groupId) ?? operation.moulding.groupId,
+          ...(operation.moulding.profileId === undefined ? {} : { profileId: featureIdMap.get(operation.moulding.profileId) ?? operation.moulding.profileId }),
+        },
+      } : {}),
       ...(operation.chainLink && rootId ? { chainLink: { ...operation.chainLink, rootId } } : {}),
       name: opName,
       target,

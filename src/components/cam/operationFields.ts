@@ -56,6 +56,7 @@ import {
   supportsEntryStrategy,
 } from '../../engine/toolpaths/entry'
 import { isFollowSurfaceRough, supportsFollowSurfaceRough } from '../../engine/toolpaths/roughSurfaceFollow'
+import { hasDecorativeSection } from './decorativeSections'
 import type { OperationParamRefKind } from './operationParamRefData'
 
 // ── Shared operation predicates ────────────────────────────────────
@@ -74,6 +75,8 @@ export function showStepdown(operation: Operation): boolean {
     || (operation.kind === 'v_carve_medial' && operation.clearFlatAreas !== true)
     || operation.kind === 'drilling'
     || operation.kind === 'finish_surface_cleanup'
+    || operation.kind === 'quick_engrave'
+    || (operation.kind === 'moulding' && operation.pass === 'finish')
     || (operation.kind === 'finish_surface' && operation.pocketPattern === 'constant_scallop')
   ) {
     return false
@@ -263,6 +266,7 @@ export const OPERATION_FIELD_IDS = [
   'chamferSide',
   'chamferLineEdge',
   'fluteReverse',
+  'decorativeTarget',
   'projectOntoModel',
   'useSelectionOrder',
   'restMachining',
@@ -284,6 +288,7 @@ export const OPERATION_FIELD_IDS = [
   'inlayStepDepth',
   'inlayStepWidth',
   'carveDepth',
+  'decorativeDepth',
   'fluteRamp',
   'fluteRampPercent',
   'fluteRampDistance',
@@ -310,6 +315,7 @@ export const OPERATION_FIELD_IDS = [
   'rpm',
   // Strategy.
   'chamferOvercut',
+  'decorativeStrategy',
   'pattern',
   'rasterAngle',
   'cutDirection',
@@ -393,8 +399,9 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   { id: 'chamferSide', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
   { id: 'chamferLineEdge', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' },
   { id: 'fluteReverse', group: 'target', appliesTo: (operation) => operation.kind === 'fluting' },
-  { id: 'projectOntoModel', group: 'target', appliesTo: (operation) => operation.kind === 'fluting' || operation.kind === 'inlay' },
-  { id: 'useSelectionOrder', group: 'target', appliesTo: (operation) => operation.kind === 'chamfer' || operation.kind === 'fluting' },
+  { id: 'decorativeTarget', group: 'target', appliesTo: (operation) => hasDecorativeSection(operation, 'target') },
+  { id: 'projectOntoModel', group: 'target', appliesTo: (operation) => isSignCutKind(operation.kind) && operation.kind !== 'chamfer' && operation.kind !== 'quick_engrave' },
+  { id: 'useSelectionOrder', group: 'target', appliesTo: (operation) => isSignCutKind(operation.kind) && operation.kind !== 'inlay' && (operation.kind !== 'texture' || operation.texture?.pattern === true) },
   {
     id: 'restMachining',
     group: 'target',
@@ -429,8 +436,10 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     id: 'carveDepth',
     group: 'depth',
     paramRef: 'maxDepth',
-    appliesTo: (operation) => operation.kind === 'follow_line' || operation.kind === 'fluting',
+    appliesTo: (operation) => operation.kind === 'follow_line' || operation.kind === 'fluting'
+      || operation.kind === 'texture' || operation.kind === 'prism' || operation.kind === 'quick_engrave',
   },
+  { id: 'decorativeDepth', group: 'depth', appliesTo: (operation) => hasDecorativeSection(operation, 'depth') },
   { id: 'fluteRamp', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' },
   { id: 'fluteRampPercent', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' && operation.fluteRamp !== 'full' && !((operation.fluteRampDistance ?? 0) > 0) },
   { id: 'fluteRampDistance', group: 'depth', appliesTo: (operation) => operation.kind === 'fluting' && operation.fluteRamp !== 'full' },
@@ -493,6 +502,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
   { id: 'rpm', group: 'feeds', paramRef: 'rpm', appliesTo: always },
   // ── Strategy — how the cutter covers the material.
   { id: 'chamferOvercut', group: 'strategy', appliesTo: (operation, tool) => operation.kind === 'chamfer' && tool?.type === 'v_bit' },
+  { id: 'decorativeStrategy', group: 'strategy', appliesTo: (operation) => hasDecorativeSection(operation, 'strategy') },
   {
     id: 'pattern',
     group: 'strategy',
@@ -522,6 +532,8 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
       || operation.kind === 'finish_surface_cleanup'
       || operation.kind === 'chamfer'
       || operation.kind === 'inlay'
+      || operation.kind === 'prism'
+      || operation.kind === 'quick_engrave'
       || isTrochoidalCarve(operation),
   },
   {
@@ -571,6 +583,9 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
     // Waterline finishing spaces its rings adaptively, so a ratio means nothing.
     appliesTo: (operation, tool) => operation.kind !== 'follow_line'
       && operation.kind !== 'fluting'
+      && operation.kind !== 'texture'
+      && operation.kind !== 'prism'
+      && operation.kind !== 'quick_engrave'
       && !(operation.kind === 'chamfer' && tool?.type === 'v_bit')
       && operation.kind !== 'drilling'
       && (operation.kind !== 'v_carve_medial' || operation.clearFlatAreas === true)

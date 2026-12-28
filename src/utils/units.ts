@@ -401,6 +401,31 @@ function convertOperation(operation: Operation, from: Units, to: Units): Operati
         surfaceGap: convertLength(operation.inlay.surfaceGap, from, to),
         margin: convertLength(operation.inlay.margin, from, to),
         fitGap: convertLength(operation.inlay.fitGap, from, to),
+        ...(operation.inlay.stepDepth === undefined ? {} : { stepDepth: convertLength(operation.inlay.stepDepth, from, to) }),
+        ...(operation.inlay.stepWidth === undefined ? {} : { stepWidth: convertLength(operation.inlay.stepWidth, from, to) }),
+      },
+    } : {}),
+    ...(operation.texture ? {
+      texture: {
+        ...operation.texture,
+        length: convertLength(operation.texture.length, from, to),
+        rowSpacing: convertLength(operation.texture.rowSpacing, from, to),
+        boundaryOffset: convertLength(operation.texture.boundaryOffset, from, to),
+      },
+    } : {}),
+    ...(operation.moulding ? {
+      moulding: {
+        ...operation.moulding,
+        boundaryOffset: convertLength(operation.moulding.boundaryOffset, from, to),
+        rampDistance: convertLength(operation.moulding.rampDistance, from, to),
+        allowance: convertLength(operation.moulding.allowance, from, to),
+      },
+    } : {}),
+    ...(operation.engrave ? {
+      engrave: {
+        ...operation.engrave,
+        spacing: convertLength(operation.engrave.spacing, from, to),
+        lineWidth: convertLength(operation.engrave.lineWidth, from, to),
       },
     } : {}),
     ...(operation.setLead ? {
