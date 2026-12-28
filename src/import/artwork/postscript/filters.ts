@@ -92,14 +92,16 @@ function takeBinary(source: PsFile): Uint8Array {
   return source.take(ends.length > 0 ? Math.min(...ends) - source.pos : Infinity)
 }
 
-/** Pictures are not imported, so a JPEG only has to be stepped over. */
-function skipJpeg(source: PsFile): Uint8Array {
-  if (source.filtered) source.take(Infinity)
-  else {
-    const end = indexOf(source.bytes, '\xff\xd9', source.pos)
-    source.take(end < 0 ? Infinity : end + 2 - source.pos)
+export type DecodeJpeg = (file: Uint8Array) => Uint8Array
+
+function jpeg(source: PsFile, decode: DecodeJpeg | undefined): Uint8Array {
+  const end = source.filtered ? -1 : indexOf(source.bytes, '\xff\xd9', source.pos)
+  const file = source.take(end < 0 ? Infinity : end + 2 - source.pos)
+  try {
+    return decode?.(file) ?? new Uint8Array()
+  } catch {
+    return new Uint8Array()
   }
-  return new Uint8Array()
 }
 
 function subFile(source: PsFile, count: number, mark: string): Uint8Array {
@@ -118,7 +120,7 @@ function subFile(source: PsFile, count: number, mark: string): Uint8Array {
 }
 
 /** Null for a filter that is not known; its data is then left alone. */
-export function openFilter(name: string, source: PsFile, params: PsDict | null, marks: { count: number; text: string }): PsFile | null {
+export function openFilter(name: string, source: PsFile, params: PsDict | null, marks: { count: number; text: string }, decodeJpeg?: DecodeJpeg): PsFile | null {
   const packed = (load: () => Uint8Array): PsFile => new PsFile(load, source)
   switch (name) {
     case 'ASCII85Decode': return packed(() => readAscii85(source))
@@ -132,7 +134,7 @@ export function openFilter(name: string, source: PsFile, params: PsDict | null, 
         return new Uint8Array()
       }
     })
-    case 'DCTDecode': return packed(() => skipJpeg(source))
+    case 'DCTDecode': return packed(() => jpeg(source, decodeJpeg))
     case 'CCITTFaxDecode': return packed(() => {
       takeBinary(source)
       return new Uint8Array()

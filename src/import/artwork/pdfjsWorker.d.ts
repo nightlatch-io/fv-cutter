@@ -18,3 +18,13 @@
 declare module 'pdfjs-dist/legacy/build/pdf.worker.mjs' {
   export const WorkerMessageHandler: object
 }
+
+/** The picture decoders, typed as far as they are used here. */
+declare module 'pdfjs-dist/legacy/image_decoders/pdf.image_decoders.mjs' {
+  export class JpegImage {
+    width: number
+    height: number
+    parse(file: Uint8Array): void
+    getData(options: { width: number; height: number; isSourcePDF: boolean }): Uint8Array | Uint8ClampedArray
+  }
+}

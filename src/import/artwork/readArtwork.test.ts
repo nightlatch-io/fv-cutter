@@ -21,13 +21,13 @@
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { epsFile, layeredPdf, lockedPdf } from '../../test/artworkFixtures'
+import { epsFile, layeredPdf, lockedPdf, picturePdf } from '../../test/artworkFixtures'
 import { getProfileBounds } from '../../types/project'
-import { ArtworkError, type Artwork, type ArtworkErrorCode, type ArtworkPath } from './artwork'
+import { ArtworkError, type Artwork, type ArtworkErrorCode, type ArtworkPath, type ArtworkPicture } from './artwork'
 import { readArtwork } from './readArtwork'
 
 const FONTS = new URL('../../../node_modules/pdfjs-dist/standard_fonts/', import.meta.url)
-const loadFont = async (name: string): Promise<Uint8Array> => new Uint8Array(readFileSync(new URL(name, FONTS)))
+const loadFont = async (name: string): Promise<Uint8Array> => new Uint8Array(readFileSync(new URL(name.endsWith('.wasm') ? `../wasm/${name}` : name, FONTS)))
 const read = (bytes: Uint8Array, page = 1): Promise<Artwork> => readArtwork(bytes, page, loadFont)
 const eps = (program: string): Promise<Artwork> => read(epsFile(program))
 
@@ -35,6 +35,10 @@ const eps = (program: string): Promise<Artwork> => read(epsFile(program))
 function box(path: ArtworkPath): number[] {
   const b = getProfileBounds(path.profile)
   return [b.minX, b.minY, b.maxX, b.maxY].map((n) => Math.round(n * 10) / 10 + 0)
+}
+
+function pixel({ rgba, width }: ArtworkPicture, x: number, y: number): number[] {
+  return [...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)]
 }
 
 async function fails(bytes: Uint8Array, code: ArtworkErrorCode): Promise<void> {
@@ -59,6 +63,14 @@ async function pdfTests(): Promise<void> {
   assert.ok(second.paths.every((p) => p.profile.closed))
   const [, top, , bottom] = box(second.paths[2])
   assert.ok(Math.abs(bottom - 80) < 1 && Math.abs(bottom - top - 28.8) < 1.5, 'letters at the size and place they are written')
+
+  // Three pictures, one of them a mask: placed, with the first line on top.
+  const { pictures, notes } = await read(await picturePdf())
+  assert.deepEqual(notes, [])
+  assert.deepEqual(pictures.map((p) => [p.width, p.height, pixel(p, 0, 0), pixel(p, 0, p.height - 1)]), [
+    [20, 10, [255, 0, 0, 255], [0, 0, 255, 255]], [16, 16, [0, 0, 0, 255], [0, 0, 0, 0]], [16, 16, [0, 0, 0, 255], [255, 255, 255, 255]],
+  ])
+  assert.deepEqual(pictures[0].matrix, { a: 40, b: 0, c: 0, d: 20, e: 10, f: 30 })
 
   assert.equal((await read(file, 99)).page, 2, 'past the end is the last page')
   await fails(lockedPdf(), 'password')
@@ -96,7 +108,22 @@ async function epsTests(): Promise<void> {
   assert.deepEqual(hex.paths.map(box), [[0, 62, 10, 72]])
 
   const picture = await eps('gsave 100 100 translate 50 50 scale 1 1 8 [1 0 0 1 0 0] {<00>} image grestore 100 100 10 10 rectfill')
-  assert.deepEqual([picture.paths.length, picture.notes], [1, ['pictures']])
+  assert.deepEqual([picture.paths.length, picture.pictures.length, picture.notes], [1, 0, []], 'a single dot is no picture')
+
+  // Eight lines of gray from black, first line at the bottom; then a palette; then a mask.
+  const line = (value: string): string => value.repeat(8)
+  const gray = Array.from({ length: 8 }, (_, i) => line((i * 32).toString(16).padStart(2, '0'))).join('')
+  const pictures = await eps(`gsave 100 100 translate 40 40 scale 8 8 8 [8 0 0 8 0 0] {<${gray}>} image grestore
+    gsave 150 100 translate 40 20 scale [/Indexed /DeviceRGB 1 <ff000000ff00>] setcolorspace
+    << /ImageType 1 /Width 8 /Height 8 /BitsPerComponent 1 /Decode [0 1] /ImageMatrix [8 0 0 -8 0 8] /DataSource <0f0f0f0f0f0f0f0f> >> image grestore
+    gsave 200 100 translate 40 40 scale 8 8 true [8 0 0 8 0 0] {<8000000000000000>} imagemask grestore`)
+  assert.deepEqual(pictures.notes, [])
+  const [shades, palette, mask] = pictures.pictures
+  assert.deepEqual([pixel(shades, 0, 0), pixel(shades, 0, 7)], [[0, 0, 0, 255], [224, 224, 224, 255]])
+  assert.deepEqual(shades.matrix, { a: 40, b: 0, c: 0, d: -40, e: 0, f: 72 })
+  assert.deepEqual([pixel(palette, 0, 0), pixel(palette, 7, 0)], [[255, 0, 0, 255], [0, 255, 0, 255]])
+  assert.deepEqual(palette.matrix, { a: 40, b: 0, c: 0, d: 20, e: 50, f: 52 })
+  assert.deepEqual([pixel(mask, 0, 0)[3], pixel(mask, 1, 0)[3]], [255, 0])
 
   // One bad command costs only itself; a program that never ends is stopped.
   const broken = await eps('100 100 10 10 rectfill nosuchcommand 120 100 10 10 rectfill')

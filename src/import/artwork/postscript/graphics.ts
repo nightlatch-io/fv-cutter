@@ -18,10 +18,11 @@
 
 import type { Point, SketchProfile } from '../../../types/project'
 import { identityMatrix, multiplyMatrix, type AffineMatrix2D } from '../../normalize'
-import { OutlineBuilder, applyMatrix, boundsOf, narrowClip, type ArtworkClip, type ArtworkRecorder } from '../artwork'
+import { OutlineBuilder, applyMatrix, boundsOf, clipArea, narrowClip, type ArtworkClip, type ArtworkRecorder } from '../artwork'
 import type { Interpreter, Operators } from './interpreter'
-import { PsArray, PsDict, PsError, PsFile, PsName, PsString, type PsValue } from './objects'
+import { PsArray, PsDict, PsError, PsName, PsString, type PsValue } from './objects'
 import { PsQuit } from './interpreter'
+import { colorPicture, picture } from './pictures'
 
 /**
  * Device dots per point, as programs see them. Many round their lines to whole
@@ -147,14 +148,14 @@ export class Graphics {
 
   // ── painting ─────────────────────────────────────────────────────────
 
-  paint(name: 'path' | 'text', subpaths: readonly SketchProfile[], fill: boolean, stroke: boolean): void {
+  paint(name: 'path' | 'text', subpaths: readonly SketchProfile[], fill: boolean, stroke: boolean, evenOdd = false): void {
     if (!this.drawing) return
-    this.recorder.paint(name, subpaths, { fill, white: this.state.white, stroke }, this.state.clip, this.layer)
+    this.recorder.paint(name, subpaths, { fill, white: this.state.white, stroke, evenOdd }, this.state.clip, this.layer)
   }
 
-  paintPath(fill: boolean, stroke: boolean): void {
+  paintPath(fill: boolean, stroke: boolean, evenOdd = false): void {
     const { path, outlined } = this.state
-    this.paint('path', path.subpaths, fill && !outlined, stroke || (fill && outlined))
+    this.paint('path', path.subpaths, fill && !outlined, stroke || (fill && outlined), evenOdd)
     this.newPath()
   }
 
@@ -163,8 +164,8 @@ export class Graphics {
     this.state.outlined = false
   }
 
-  clip(subpaths: readonly SketchProfile[]): void {
-    this.state.clip = narrowClip(this.state.clip, subpaths)
+  clip(subpaths: readonly SketchProfile[], evenOdd = false): void {
+    this.state.clip = narrowClip(this.state.clip, subpaths, evenOdd)
   }
 
   resetClip(): void {
@@ -173,15 +174,8 @@ export class Graphics {
 
   /** Paint that is not one color, over everything the mask leaves open. */
   pour(): void {
-    const { clip } = this.state
-    if (clip.outline) this.paint('path', clip.outline, true, false)
-    else this.paint('path', this.box(clip.bounds.minX, clip.bounds.minY, clip.bounds.maxX, clip.bounds.maxY), true, false)
-  }
-
-  private box(minX: number, minY: number, maxX: number, maxY: number): SketchProfile[] {
-    const path = new OutlineBuilder()
-    path.rect({ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY })
-    return path.subpaths
+    const { outlines, evenOdd } = clipArea(this.state.clip)
+    this.paint('path', outlines, true, false, evenOdd)
   }
 
   rectangles(values: readonly number[]): SketchProfile[] {
@@ -292,12 +286,12 @@ const COMPONENTS: Record<string, number> = {
   DeviceGray: 1, DeviceRGB: 3, DeviceCMYK: 4, CIEBasedA: 1, CIEBasedABC: 3, CIEBasedDEF: 3, CIEBasedDEFG: 4, Indexed: 1, Separation: 1, Pattern: 0,
 }
 
-function spaceName(space: PsValue): string {
+export function spaceName(space: PsValue): string {
   const first = space instanceof PsArray ? space.get(0) : space
   return first instanceof PsName ? first.name : ''
 }
 
-function componentsOf(space: PsValue): number {
+export function componentsOf(space: PsValue): number {
   const name = spaceName(space)
   if (space instanceof PsArray) {
     const second = space.length > 1 ? space.get(1) : null
@@ -332,52 +326,6 @@ function setColorSpace(ps: Interpreter): void {
   const tint = ['Separation', 'DeviceN'].includes(spaceName(state.colorSpace))
   state.color = Array.from({ length: count }, (_, i) => (tint || (count === 4 && i === 3) ? 1 : 0))
   state.white = false
-}
-
-/** Steps over a picture's data so that the program goes on behind it. */
-function skipPicture(ps: Interpreter, sources: readonly PsValue[], bytes: number): void {
-  for (const source of sources) {
-    if (source instanceof PsFile) {
-      if (source.filtered) source.skip()
-      else source.take(bytes)
-    } else if (source instanceof PsArray) {
-      for (let taken = 0; taken < bytes;) {
-        ps.guarded(source)
-        const chunk = ps.string().bytes.length
-        if (chunk === 0) break
-        taken += chunk
-      }
-    }
-  }
-}
-
-function picture(ps: Interpreter, mask: boolean): void {
-  const top = ps.pop()
-  if (ps.graphics.drawing) ps.options.recorder.note('pictures')
-  let dict = top
-  if (dict instanceof PsDict && dict.get('DataDict') instanceof PsDict) dict = dict.get('DataDict') ?? null
-  if (dict instanceof PsDict) {
-    const [width, height, bits] = ['Width', 'Height', 'BitsPerComponent'].map((key) => Number((dict as PsDict).get(key) ?? 1))
-    const source = dict.get('DataSource') ?? null
-    const several = dict.get('MultipleDataSources') === true && source instanceof PsArray
-    const inks = mask || several ? 1 : componentsOf(ps.graphics.state.colorSpace)
-    skipPicture(ps, several ? source.list() : [source], Math.ceil((width * bits * inks) / 8) * height)
-    return
-  }
-  ps.pop()
-  const bits = ps.pop()
-  const [width, height] = ps.numbers(2)
-  skipPicture(ps, [top], Math.ceil((width * (typeof bits === 'number' ? bits : 1)) / 8) * height)
-}
-
-function colorPicture(ps: Interpreter): void {
-  const inks = ps.number()
-  const several = ps.boolean()
-  const sources = several ? Array.from({ length: inks }, () => ps.pop()).reverse() : [ps.pop()]
-  ps.pop()
-  const [width, height, bits] = ps.numbers(3)
-  ps.options.recorder.note('pictures')
-  skipPicture(ps, sources, Math.ceil((width * bits * (several ? 1 : inks)) / 8) * height)
 }
 
 /** The four numbers of a rectangle, or an array of many. */
@@ -507,14 +455,10 @@ export const graphicsOperators: Operators = {
   reversepath: () => {},
   strokepath: (ps) => { ps.graphics.state.outlined = true },
   clippath: (ps) => {
-    const { bounds, outline } = ps.graphics.state.clip
+    const { outlines } = clipArea(ps.graphics.state.clip)
     ps.graphics.newPath()
     const { path } = ps.graphics.state
-    if (outline) path.append(outline)
-    else {
-      const { minX, minY, maxX, maxY } = bounds
-      path.rect({ x: minX, y: maxY }, { x: maxX, y: maxY }, { x: maxX, y: minY }, { x: minX, y: minY })
-    }
+    path.append(outlines)
     path.pen = path.subpaths[0]?.start ?? null
   },
   pathbbox: (ps) => {
@@ -530,12 +474,12 @@ export const graphicsOperators: Operators = {
   setbbox: drop(4),
 
   fill: (ps) => ps.graphics.paintPath(true, false),
-  eofill: (ps) => ps.graphics.paintPath(true, false),
+  eofill: (ps) => ps.graphics.paintPath(true, false, true),
   stroke: (ps) => ps.graphics.paintPath(false, true),
   rectfill: (ps) => ps.graphics.paint('path', ps.graphics.rectangles(rectangleValues(ps)), true, false),
   rectstroke: (ps) => ps.graphics.paint('path', ps.graphics.rectangles(rectangleValues(ps)), false, true),
   clip: (ps) => ps.graphics.clip(ps.graphics.state.path.clone().subpaths),
-  eoclip: (ps) => ps.graphics.clip(ps.graphics.state.path.clone().subpaths),
+  eoclip: (ps) => ps.graphics.clip(ps.graphics.state.path.clone().subpaths, true),
   rectclip: (ps) => { ps.graphics.clip(ps.graphics.rectangles(rectangleValues(ps))); ps.graphics.newPath() },
   initclip: (ps) => ps.graphics.resetClip(),
   clipsave: () => {},

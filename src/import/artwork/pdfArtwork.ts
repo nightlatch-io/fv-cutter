@@ -23,7 +23,7 @@
 import type { SketchProfile } from '../../types/project'
 import { identityMatrix, multiplyMatrix, type AffineMatrix2D } from '../normalize'
 import {
-  ArtworkError, ArtworkRecorder, OutlineBuilder, applyMatrix, narrowClip,
+  ArtworkError, ArtworkRecorder, OutlineBuilder, applyMatrix, clipArea, narrowClip,
   type Artwork, type ArtworkClip,
 } from './artwork'
 import type { LoadArtworkFont } from './artworkFonts'
@@ -85,6 +85,50 @@ interface OptionalContent {
   getGroup: (id: string) => { name?: string | null } | null
 }
 
+interface PdfImage {
+  width: number
+  height: number
+  /** Absent for a mask, which has one bit a pixel. */
+  kind?: number
+  /** A mask that is used more than once is kept under a name. */
+  data?: Uint8Array | Uint8ClampedArray | string | null
+}
+
+/** pdf.js's numbers for the kinds of pixels. */
+const ONE_BIT = 1
+const RGB = 2
+const RGBA = 3
+
+/** A mask paints where its bits are 0. */
+function pixelsOf({ width, height, kind, data }: PdfImage, mask: boolean, white: boolean): Uint8ClampedArray | null {
+  if (!data || typeof data === 'string') return null
+  const count = width * height
+  if (!mask && kind === RGBA) return data.length >= count * 4 ? Uint8ClampedArray.from(data.subarray(0, count * 4)) : null
+  const rgba = new Uint8ClampedArray(count * 4)
+  if (!mask && kind === RGB) {
+    if (data.length < count * 3) return null
+    for (let i = 0; i < count; i += 1) {
+      rgba[i * 4] = data[i * 3]
+      rgba[i * 4 + 1] = data[i * 3 + 1]
+      rgba[i * 4 + 2] = data[i * 3 + 2]
+      rgba[i * 4 + 3] = 255
+    }
+    return rgba
+  }
+  if (!mask && kind !== ONE_BIT) return null
+  const line = (width + 7) >> 3
+  if (data.length < line * height) return null
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const bit = (data[y * line + (x >> 3)] >> (7 - (x & 7))) & 1
+      const to = (y * width + x) * 4
+      rgba.fill(mask ? (white ? 255 : 0) : bit * 255, to, to + 3)
+      rgba[to + 3] = mask && bit === 1 ? 0 : 255
+    }
+  }
+  return rgba
+}
+
 function matrixOf(values: ArrayLike<number>): AffineMatrix2D {
   return { a: values[0], b: values[1], c: values[2], d: values[3], e: values[4], f: values[5] }
 }
@@ -137,7 +181,7 @@ class PageWalker {
   private lineY = 0
   private y = 0
   private textMatrix = identityMatrix()
-  private pendingClip = false
+  private pendingClip: 'nonzero' | 'even-odd' | null = null
   private lastPath: SketchProfile[] = []
   private textClip: SketchProfile[] = []
   /** Above zero inside a transparency mask, which shades other artwork and is not drawn itself. */
@@ -164,11 +208,11 @@ class PageWalker {
     return null
   }
 
-  private paint(name: 'path' | 'text', subpaths: readonly SketchProfile[], fill: boolean, stroke: boolean): void {
+  private paint(name: 'path' | 'text', subpaths: readonly SketchProfile[], fill: boolean, stroke: boolean, evenOdd = false): void {
     if (this.maskDepth > 0) return
     const { state } = this
     this.recorder.paint(name, subpaths, {
-      fill: fill && state.fillAlpha > 0, white: state.fillWhite, stroke: stroke && state.strokeAlpha > 0,
+      fill: fill && state.fillAlpha > 0, white: state.fillWhite, stroke: stroke && state.strokeAlpha > 0, evenOdd,
     }, state.clip, this.layer())
   }
 
@@ -289,16 +333,14 @@ class PageWalker {
         case ops.restore: this.restore(); break
         case ops.transform: this.transform(n); break
         case ops.constructPath: this.path(n[0], (args[1] as (ArrayLike<number> | null)[])[0]); break
-        case ops.clip:
-        case ops.eoClip: this.pendingClip = true; break
+        case ops.clip: this.pendingClip = 'nonzero'; break
+        case ops.eoClip: this.pendingClip = 'even-odd'; break
         case ops.shadingFill: {
           // A gradient poured over everything the mask leaves open.
-          if (state.clip.outline) this.paint('path', state.clip.outline, true, false)
-          else {
-            const { minX, minY, maxX, maxY } = state.clip.bounds
-            if (maxX - minX < this.recorder.page.maxX - 1 || maxY - minY < this.recorder.page.maxY - 1) {
-              this.paint('path', rectangle([minX, minY, maxX, maxY], identityMatrix()), true, false)
-            }
+          const { minX, minY, maxX, maxY } = state.clip.bounds
+          if (state.clip.outline || maxX - minX < this.recorder.page.maxX - 1 || maxY - minY < this.recorder.page.maxY - 1) {
+            const { outlines, evenOdd } = clipArea(state.clip)
+            this.paint('path', outlines, true, false, evenOdd)
           }
           break
         }
@@ -368,18 +410,40 @@ class PageWalker {
         case ops.beginMarkedContent: this.content.push(null); break
         case ops.beginMarkedContentProps: this.beginContent(args[0] === 'OC' ? args[1] : null); break
         case ops.endMarkedContent: this.content.pop(); break
-        case ops.paintImageMaskXObject:
+        case ops.paintImageXObject: this.picture(this.object(String(args[0])), this.state.matrix); break
+        case ops.paintInlineImageXObject: this.picture(args[0], this.state.matrix); break
+        case ops.paintImageMaskXObject: this.picture(args[0], this.state.matrix, true); break
         case ops.paintImageMaskXObjectGroup:
-        case ops.paintImageXObject:
-        case ops.paintInlineImageXObject:
+          for (const image of args[0] as { transform: number[] }[]) this.picture(image, this.moved(image.transform), true)
+          break
+        // The same small picture over and over, or many cut from one: patterns rather than something to trace.
         case ops.paintInlineImageXObjectGroup:
         case ops.paintImageXObjectRepeat:
         case ops.paintImageMaskXObjectRepeat:
-          if (this.maskDepth === 0) this.recorder.note('pictures')
-          break
+        case ops.paintSolidColorImageMask: break
         default:
       }
     }
+  }
+
+  private moved(transform: ArrayLike<number>): AffineMatrix2D {
+    return multiplyMatrix(this.state.matrix, matrixOf(transform))
+  }
+
+  private picture(value: unknown, matrix: AffineMatrix2D, mask = false): void {
+    if (this.maskDepth > 0 || this.state.fillAlpha === 0) return
+    let image = value as PdfImage | null
+    if (typeof image?.data === 'string') image = { ...image, data: (this.object(image.data) as PdfImage | null)?.data }
+    const rgba = image && pixelsOf(image, mask, this.state.fillWhite)
+    if (!image || !rgba) {
+      this.recorder.note('pictures')
+      return
+    }
+    // A picture fills the unit square, its first line at the top.
+    this.recorder.picture({
+      width: image.width, height: image.height, rgba,
+      matrix: multiplyMatrix(matrix, { a: 1, b: 0, c: 0, d: -1, e: 0, f: 1 }), clip: this.state.clip, layer: this.layer(),
+    })
   }
 
   private moveText(x: number, y: number): void {
@@ -393,9 +457,10 @@ class PageWalker {
     const both = [ops.fillStroke, ops.eoFillStroke, ops.closeFillStroke, ops.closeEOFillStroke].includes(paint)
     const fill = both || paint === ops.fill || paint === ops.eoFill
     const stroke = both || paint === ops.stroke || paint === ops.closeStroke
-    if (fill || stroke) this.paint('path', this.lastPath, fill, stroke)
-    if (this.pendingClip) this.state.clip = narrowClip(this.state.clip, this.lastPath)
-    this.pendingClip = false
+    const evenOdd = [ops.eoFill, ops.eoFillStroke, ops.closeEOFillStroke].includes(paint)
+    if (fill || stroke) this.paint('path', this.lastPath, fill, stroke, evenOdd)
+    if (this.pendingClip) this.state.clip = narrowClip(this.state.clip, this.lastPath, this.pendingClip === 'even-odd')
+    this.pendingClip = null
   }
 }
 
@@ -413,7 +478,7 @@ export async function readPdfArtwork(bytes: Uint8Array, pageNumber: number, load
 
   class FontFactory {
     async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
-      if (kind !== 'standardFontDataUrl') throw new Error(`No ${filename}`)
+      if (kind !== 'standardFontDataUrl' && kind !== 'wasmUrl') throw new Error(`No ${filename}`)
       return loadFont(filename)
     }
   }
@@ -425,7 +490,9 @@ export async function readPdfArtwork(bytes: Uint8Array, pageNumber: number, load
     fontExtraProperties: true,
     useSystemFonts: false,
     useWorkerFetch: false,
-    useWasm: false,
+    // Reads JPEG 2000 and fax pictures.
+    useWasm: true,
+    wasmUrl: 'wasm/',
     isOffscreenCanvasSupported: false,
     isImageDecoderSupported: false,
     standardFontDataUrl: 'fonts/',
@@ -439,11 +506,20 @@ export async function readPdfArtwork(bytes: Uint8Array, pageNumber: number, load
     const viewport = page.getViewport({ scale: 1 })
     const list = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE })
     const recorder = new ArtworkRecorder(viewport.width, viewport.height)
+    const storeOf = (name: string): typeof page.objs => (name.startsWith('g_') ? page.commonObjs : page.objs)
+    // Pictures arrive after the list that uses them.
+    const { paintImageXObject, paintImageMaskXObject } = pdfjs.OPS
+    await Promise.all((list as unknown as OperatorList).fnArray.map((op, i) => {
+      if (op !== paintImageXObject && op !== paintImageMaskXObject) return null
+      const [first] = list.argsArray[i] as [string | { data?: unknown }]
+      const name = typeof first === 'string' ? first : first?.data
+      return typeof name === 'string' ? new Promise((resolve) => { storeOf(name).get(name, resolve) }) : null
+    }))
     const walker = new PageWalker(
       recorder,
       matrixOf(viewport.transform),
       pdfjs.OPS as unknown as Ops,
-      (name) => (name.startsWith('g_') ? page.commonObjs : page.objs).get(name) as unknown,
+      (name) => storeOf(name).get(name) as unknown,
       await document.getOptionalContentConfig() as unknown as OptionalContent,
     )
     walker.run(list as unknown as OperatorList)

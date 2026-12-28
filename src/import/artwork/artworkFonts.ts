@@ -18,7 +18,7 @@
 
 import { LATIN1_ENCODING, STANDARD_ENCODING, readCff, readTrueType, unicodeOf, type OutlineFont } from './glyphs'
 
-/** Loads one of pdf.js's standard font files by name. */
+/** Loads one of pdf.js's standard font files by name, or one of its picture decoders. */
 export type LoadArtworkFont = (fileName: string) => Promise<Uint8Array>
 
 /** The closest of the shipped fonts, going by the name alone. */
