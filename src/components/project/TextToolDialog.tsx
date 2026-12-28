@@ -396,6 +396,7 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
                   <span className="import-dialog__toggle-label">{td('dialogs.textTool.stencil')}</span>
                   <input
                     className="import-dialog__toggle-input"
+                    id="text-tool-stencil"
                     type="checkbox"
                     checked={stencilOn}
                     onChange={(event) => setStencilOn(event.target.checked)}

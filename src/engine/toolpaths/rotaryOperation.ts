@@ -279,7 +279,7 @@ function rotaryContext(project: Project, operation: Operation): RotaryContext | 
   const neighbourMesh = resolveRotaryNeighbourMesh(project, neighbours)
   const params: RotaryFinishParams = {
     stepover,
-    stockToLeave: Math.max(0, operation.stockToLeaveRadial),
+    stockToLeave: operation.stockToLeaveRadial,
     sampleSpacing: operation.kind === 'rotary_finish' ? tool.radius / 4 : tool.radius / 2,
     requestedCellSize: Math.min(tool.radius / 3, stepover * 0.5),
     alongStart: range.start, alongEnd: range.end, safeRadius,

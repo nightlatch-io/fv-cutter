@@ -282,7 +282,7 @@ const savedInInches: TextToolConfig = { ...saved, size: 12 / 25.4 }
 
 // ── Stencil bridges (issue #1242) ───────────────────────────────────
 
-const checkbox = () => document.body.querySelector('input[type="checkbox"]') as unknown as HTMLInputElement | null
+const checkbox = () => document.body.querySelector('#text-tool-stencil') as unknown as HTMLInputElement | null
 const bridgeField = () => document.body.querySelector('#text-tool-bridge-width') as unknown as HTMLInputElement | null
 const outline: TextToolConfig = { ...saved, style: 'outline', fontId: 'helvetiker_bold', size: 50 }
 
