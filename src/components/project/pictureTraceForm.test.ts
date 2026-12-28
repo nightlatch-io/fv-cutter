@@ -25,6 +25,7 @@ import { assert, near, picture } from '../../import/trace/traceFixtures'
 import { getStockBounds, newProject } from '../../types/project'
 import {
   changeColorCount,
+  joinColor,
   changeContrast,
   changeCrop,
   changeTraceMode,
@@ -83,6 +84,16 @@ const form = defaultPictureTraceForm(image, stock, 'mm')
   const shapes = changeTraceMode(image, lines, 'shapes')
   assert(shapes.contrast === 0 && shapes.threshold === form.threshold, 'shapes start without')
   assert(changeTraceMode(image, lines, 'colors').contrast === 5, 'colors have no contrast to change')
+}
+
+// ── Joining colors ──────────────────────────────────────────────────────
+{
+  const one = joinColor(form, '#111111', '#222222')
+  assert(one.joined['#111111'] === '#222222', 'joined')
+  const chain = joinColor(one, '#222222', '#333333')
+  assert(chain.joined['#111111'] === '#333333' && chain.joined['#222222'] === '#333333', 'what had joined it moves along')
+  assert(Object.keys(joinColor(chain, '#111111', null).joined).join() === '#222222', 'on its own again')
+  assert(Object.keys(changeColorCount(chain, 3).joined).length === 0, 'other colors start afresh')
 }
 
 console.log('pictureTraceForm.test.ts: all tests passed')

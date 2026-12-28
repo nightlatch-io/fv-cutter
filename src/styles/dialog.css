@@ -3644,9 +3644,8 @@
 }
 
 .picture-trace__colors {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
+  display: grid;
+  gap: 6px;
 }
 
 .picture-trace__color {

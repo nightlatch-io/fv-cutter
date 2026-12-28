@@ -22,13 +22,14 @@
 
 import { flattenProfile } from '../../engine/toolpaths/geometry'
 import type { Point, SketchProfile } from '../../types/project'
-import { traceCenterlines } from './traceCenterlines'
-import type { TraceImage, TraceSettings } from './traceImage'
+import { traceCenterlines, type CenterlineSettings } from './traceCenterlines'
+import { suggestCutoff } from './tracePicture'
+import type { TraceImage } from './traceImage'
 import { assert, near, picture } from './traceFixtures'
 
-const SETTINGS: TraceSettings = { threshold: 0.5, invert: false, smoothing: 2, smallest: 0, width: 200 }
+const SETTINGS: CenterlineSettings = { threshold: 0.5, invert: false, smoothing: 2, smallest: 0, width: 200 }
 
-function strokes(image: TraceImage, patch: Partial<TraceSettings> = {}): SketchProfile[] {
+function strokes(image: TraceImage, patch: Partial<CenterlineSettings> = {}): SketchProfile[] {
   const result = traceCenterlines(image, { ...SETTINGS, width: image.cols, ...patch })
   assert(result.ok, `tracing failed: ${result.ok ? '' : result.reason}`)
   return result.outlines.map(({ profile }) => profile)
@@ -173,7 +174,7 @@ for (const half of [1, 2.5, 6]) {
   const [line] = strokes(image, { width: 200 })
   near(ends(line)[1].x, 160, 6, 'scaled to the finished width')
   near(line.start.y, 50, 2, 'scaled height')
-  const reason = (dark: (x: number, y: number) => boolean, patch: Partial<TraceSettings> = {}) => {
+  const reason = (dark: (x: number, y: number) => boolean, patch: Partial<CenterlineSettings> = {}) => {
     const result = traceCenterlines(picture(300, 300, dark), { ...SETTINGS, ...patch })
     return result.ok ? 'ok' : result.reason
   }
@@ -187,6 +188,37 @@ for (const half of [1, 2.5, 6]) {
   const started = Date.now()
   strokes(picture(1500, 1500, (x, y) => x > 100 && x < 1400 && y > 100 && y < 1300, false))
   assert(Date.now() - started < 8000, `took ${Date.now() - started} ms`)
+}
+
+// ── Blurred and faint strokes are found by their shape ──────────────────
+{
+  // A ring and a line in three strengths under a shadow, all out of focus.
+  const ring = Array.from({ length: 41 }, (_, i) => at(60 + 14 * Math.cos((i * Math.PI) / 20), 40 + 14 * Math.sin((i * Math.PI) / 20)))
+  const drawn = picture(240, 80, pen(2, ring, [at(100, 20), at(140, 60)], [at(160, 20), at(200, 60)]))
+  const { cols, rows } = drawn
+  const gray = new Float32Array(drawn.gray.length)
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      let [sum, total] = [0, 0]
+      for (let v = -12; v <= 12; v += 1) {
+        for (let u = -12; u <= 12; u += 1) {
+          const weight = Math.exp(-(u * u + v * v) / 32)
+          sum += (1 - drawn.gray[Math.min(rows - 1, Math.max(0, y + v)) * cols + Math.min(cols - 1, Math.max(0, x + u))]) * weight
+          total += weight
+        }
+      }
+      gray[y * cols + x] = 0.95 - 0.3 * (x / cols) - (sum / total) * (x < 90 ? 0.8 : x < 150 ? 0.5 : 0.3)
+    }
+  }
+  const image = { ...drawn, gray }
+  const threshold = suggestCutoff(image, { crop: null, contrast: 0, invert: false, soft: true })
+  const found = strokes(image, { soft: true, threshold })
+  assert(found.length === 3, `ring and two lines, got ${found.length}`)
+  assert(found.filter(({ closed }) => closed).length === 1, 'the ring stays open inside')
+  for (const line of found.filter(({ closed }) => !closed)) {
+    const x = line.start.x < 150 ? 100 : 160
+    for (const p of flattenProfile(line).points) assert(segmentDistance(p, at(x - 5, 15), at(x + 45, 65)) < 1, 'on the middle')
+  }
 }
 
 console.log('traceCenterlines tests passed')

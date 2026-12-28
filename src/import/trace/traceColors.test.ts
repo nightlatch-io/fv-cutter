@@ -115,4 +115,16 @@ const logo = (background: Rgb | null) => (x: number, y: number): Rgb | null => {
   near(outlines[1].area, 288, 60, 'line area')
 }
 
+// ── Joined colors are traced as one shape ───────────────────────────────
+{
+  const image = colorPicture(200, 120, logo(WHITE))
+  const { palette } = trace(image)
+  const red = palette.find(({ color }) => color.startsWith('#d'))!.color
+  const blue = palette.find(({ color }) => color.endsWith('c0'))!.color
+  const joined = trace(image, { joined: { [blue]: red } }).outlines
+  assert(joined.length === 2, `the disc without a hole and the square, got ${joined.length}`)
+  const disc = joined.find(({ color }) => color === red)!
+  near(disc.area, Math.PI * 1600, 60, 'the whole disc')
+}
+
 console.log('traceColors tests passed')

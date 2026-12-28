@@ -19,7 +19,7 @@ import type { PointerEvent } from 'react'
 import { heightImageLength, type HeightImage } from '../../import/heightImage/heightImage'
 import { openPictureTracer, type PictureTracer } from '../../import/trace/traceClient'
 import { MAX_COLORS, MIN_COLORS, type PaletteColor } from '../../import/trace/traceColors'
-import { MAX_SMOOTHING, type TraceUse } from '../../import/trace/traceImage'
+import { MAX_CORNERS, MAX_SMOOTHING, type TraceUse } from '../../import/trace/traceImage'
 import {
   MAX_CONTRAST,
   cropPicture,
@@ -35,8 +35,10 @@ import {
   changeColorCount,
   changeContrast,
   changeCrop,
+  changeSoft,
   changeTraceMode,
   invertPictureTrace,
+  joinColor,
   parsePictureTraceForm,
   pictureTraceErrorMessage,
   skippedColors,
@@ -224,7 +226,19 @@ export function PictureTraceSection({ image, previewUrl, form, stock, units, onC
         </select>
       </label>
       {form.mode === 'centerlines' ? (
-        <div className="import-dialog__field-note">{t('dialogs.importGeometry.traceCenterlinesNote')}</div>
+        <>
+          <div className="import-dialog__field-note">{t('dialogs.importGeometry.traceCenterlinesNote')}</div>
+          <label className="import-dialog__toggle-row">
+            <span className="import-dialog__toggle-label">{t('dialogs.importGeometry.traceSoft')}</span>
+            <input
+              className="import-dialog__toggle-input"
+              type="checkbox"
+              checked={form.soft}
+              onChange={(event) => onChange(changeSoft(image, form, event.target.checked))}
+              data-testid="trace-soft"
+            />
+          </label>
+        </>
       ) : (
         <>
           <label className="import-dialog__info-row">
@@ -252,11 +266,29 @@ export function PictureTraceSection({ image, previewUrl, form, stock, units, onC
           <div className="import-dialog__field-note">{t('dialogs.importGeometry.traceColorsNote')}</div>
           <div className="picture-trace__colors" role="group" aria-label={t('dialogs.importGeometry.traceColorsLabel')}>
             {palette.map(({ color }) => (
-              <label className="picture-trace__color" key={color}>
-                <input type="checkbox" checked={!skipped.includes(color)} onChange={() => onChange(toggleColor(form, palette, color))} />
-                <span className="picture-trace__swatch" style={{ background: color }} />
-                {color}
-              </label>
+              <div className="import-dialog__info-row picture-trace__color-row" key={color}>
+                <label className="picture-trace__color">
+                  <input
+                    type="checkbox"
+                    checked={!skipped.includes(form.joined[color] ?? color)}
+                    disabled={form.joined[color] !== undefined}
+                    onChange={() => onChange(toggleColor(form, palette, color))}
+                  />
+                  <span className="picture-trace__swatch" style={{ background: color }} />
+                  {color}
+                </label>
+                <select
+                  value={form.joined[color] ?? ''}
+                  onChange={(event) => onChange(joinColor(form, color, event.target.value || null))}
+                  aria-label={t('dialogs.importGeometry.traceJoin', { color })}
+                  data-testid={`trace-join-${color.slice(1)}`}
+                >
+                  <option value="">{t('dialogs.importGeometry.traceJoinNone')}</option>
+                  {palette.filter((other) => other.color !== color && !form.joined[other.color]).map((other) => (
+                    <option key={other.color} value={other.color}>{t('dialogs.importGeometry.traceJoinWith', { color: other.color })}</option>
+                  ))}
+                </select>
+              </div>
             ))}
           </div>
         </>
@@ -296,6 +328,17 @@ export function PictureTraceSection({ image, previewUrl, form, stock, units, onC
           value={form.smoothing}
           onChange={(event) => onChange({ ...form, smoothing: Number(event.target.value) })}
           data-testid="trace-smoothing"
+        />
+      </label>
+      <label className="import-dialog__info-row">
+        <span>{t('dialogs.importGeometry.traceCorners')}</span>
+        <input
+          type="range"
+          min="0"
+          max={MAX_CORNERS}
+          value={form.corners}
+          onChange={(event) => onChange({ ...form, corners: Number(event.target.value) })}
+          data-testid="trace-corners"
         />
       </label>
       {form.mode === 'colors' ? null : (

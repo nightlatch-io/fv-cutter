@@ -121,6 +121,17 @@ test('colors are traced into folders of their own, and can be left out or croppe
   await colors.first().click()
   await expect(summary).toContainText('2 shapes')
 
+  // Joined, both squares are one color with one name.
+  const join = dialog.locator('[data-testid^="trace-join-"]').first()
+  await join.selectOption({ index: 1 })
+  await expect(colors.first().locator('input')).toBeDisabled()
+  await expect(summary).toContainText('2 shapes')
+  await colors.nth(1).click()
+  await expect(summary).not.toContainText('2 shapes')
+  await colors.nth(1).click()
+  await join.selectOption({ index: 0 })
+  await expect(summary).toContainText('2 shapes')
+
   // Drag over the right half of the picture, then bring the rest back.
   const preview = dialog.locator('[data-testid="trace-preview"]')
   await preview.scrollIntoViewIfNeeded()

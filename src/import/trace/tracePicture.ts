@@ -16,9 +16,10 @@
 
 /** Every way of tracing a picture, after its crop and contrast. */
 
-import { traceCenterlines } from './traceCenterlines'
+import { inkRidges, ridgeCutoff } from './inkRidges'
+import { traceCenterlines, type CenterlineSettings } from './traceCenterlines'
 import { traceColors, type ColorTraceSettings, type PaletteColor } from './traceColors'
-import { markLevels, traceImage, type TraceImage, type TraceResult, type TraceSettings } from './traceImage'
+import { bestCutoff, markLevels, traceImage, type TraceImage, type TraceResult } from './traceImage'
 
 /** Outlines round the marked areas, one line along each drawn stroke, or outlines color by color. */
 export type TraceMode = 'shapes' | 'centerlines' | 'colors'
@@ -33,7 +34,7 @@ export interface CropArea {
 
 export const MAX_CONTRAST = 10
 
-export interface PictureTraceSettings extends TraceSettings, ColorTraceSettings {
+export interface PictureTraceSettings extends CenterlineSettings, ColorTraceSettings {
   mode: TraceMode
   /** 0 to `MAX_CONTRAST`. Not used when tracing by color. */
   contrast: number
@@ -134,6 +135,12 @@ export function raiseContrast(image: TraceImage, contrast: number, invert: boole
     }
   }
   return { ...image, gray }
+}
+
+/** The cutoff that suits the picture under these settings. */
+export function suggestCutoff(whole: TraceImage, { crop, contrast, invert, soft }: Pick<PictureTraceSettings, 'crop' | 'contrast' | 'invert' | 'soft'>): number {
+  const clear = raiseContrast(cropPicture(whole, crop), contrast, invert)
+  return soft ? ridgeCutoff(inkRidges(markLevels(clear, invert), clear.cols, clear.rows)) : bestCutoff(clear, invert)
 }
 
 export function tracePicture(whole: TraceImage, settings: PictureTraceSettings): PictureTraceResult {
