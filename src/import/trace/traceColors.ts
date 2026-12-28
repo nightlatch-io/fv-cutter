@@ -35,11 +35,13 @@ import {
 export const MIN_COLORS = 2
 export const MAX_COLORS = 12
 
-export interface ColorTraceSettings extends Pick<TraceSettings, 'smoothing' | 'smallest' | 'width'> {
+export interface ColorTraceSettings extends Pick<TraceSettings, 'smoothing' | 'corners' | 'smallest' | 'width'> {
   /** How many colors to tell apart, or null for as many as the picture seems to have. */
   colors: number | null
   /** Colors left out, or null to leave out only the background. */
   skipped: readonly string[] | null
+  /** Colors traced as part of another one, from the color to the one it joins. */
+  joined?: Readonly<Record<string, string>>
 }
 
 export interface PaletteColor {
@@ -302,11 +304,13 @@ export function traceColors(image: TraceImage, settings: ColorTraceSettings): Co
 
   const scale = sampleSize(image, settings.width)
   const found: { points: { x: number; y: number }[]; area: number; color: string; order: number }[] = []
+  const joined = settings.joined ?? {}
   palette.forEach(({ color, background }, label) => {
-    if (settings.skipped ? settings.skipped.includes(color) : background) return
+    if (joined[color] || (settings.skipped ? settings.skipped.includes(color) : background)) return
+    const part = palette.map((other, k) => k === label || joined[other.color] === color)
     const levels = new Float32Array(cols * rows)
     for (let i = 0; i < levels.length; i += 1) {
-      const level = (labels.first[i] === label ? 1 - labels.blend[i] : 0) + (labels.second[i] === label ? labels.blend[i] : 0)
+      const level = (part[labels.first[i]] ? 1 - labels.blend[i] : 0) + (part[labels.second[i]] ? labels.blend[i] : 0)
       levels[i] = alpha ? level * alpha[i] : level
     }
     for (const outline of outlineLevels(image, levels, 0.5, settings)) {
@@ -323,5 +327,5 @@ export function traceColors(image: TraceImage, settings: ColorTraceSettings): Co
   if (found.length === 0) return { ok: false, reason: 'empty', count: 0, palette }
   if (found.length > MAX_TRACED_SHAPES) return { ok: false, reason: 'too-many', count: found.length, palette }
   found.sort((a, b) => b.order - a.order)
-  return { ok: true, palette, outlines: found.map((outline) => ({ ...finishOutline(outline, scale, settings.smoothing), color: outline.color })) }
+  return { ok: true, palette, outlines: found.map((outline) => ({ ...finishOutline(outline, scale, settings.smoothing, settings.corners), color: outline.color })) }
 }

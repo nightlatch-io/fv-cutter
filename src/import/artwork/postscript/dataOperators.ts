@@ -251,7 +251,7 @@ function openWith(ps: Interpreter): void {
       }
     })
   } else throw new PsError('typecheck')
-  const filter = openFilter(name, file, params, { count, text })
+  const filter = openFilter(name, file, params, { count, text }, ps.options.decodeJpeg)
   if (!filter) throw new PsError('undefined', name)
   ps.push(filter)
 }

@@ -17,7 +17,7 @@
 /** Letters taken from the user's own fonts: the stored form, and the contours it draws. */
 
 import ClipperLib from 'clipper-lib'
-import type { Point, TextFontData, TextFontGlyph, TextFontStyle } from '../types/project'
+import type { Point, TextFontData, TextFontGlyph, TextFontStyle, TextFontWordPiece } from '../types/project'
 
 /** A letter's contour in units of the letter height: x from the pen, y down from the baseline. */
 export interface UnitContour {
@@ -160,8 +160,10 @@ const glyphCache = new WeakMap<TextFontGlyph, UnitGlyph>()
 
 /** A stored letter's contours. Null when the font data does not hold it. */
 export function fontGlyph(font: TextFontData, style: TextFontStyle, char: string): UnitGlyph | null {
-  if (!Object.hasOwn(font.glyphs, char)) return null
-  const stored = font.glyphs[char]
+  return Object.hasOwn(font.glyphs, char) ? drawnGlyph(font, style, font.glyphs[char]) : null
+}
+
+function drawnGlyph(font: TextFontData, style: TextFontStyle, stored: TextFontGlyph): UnitGlyph {
   const cached = glyphCache.get(stored)
   if (cached) return cached
   const scale = 1 / font.capHeight
@@ -179,6 +181,26 @@ export function fontGlyph(font: TextFontData, style: TextFontStyle, char: string
   }
   glyphCache.set(stored, glyph)
   return glyph
+}
+
+/** A piece of a word as the font draws it, placed from the pen. */
+export interface WordPiece {
+  letters: string
+  glyph: UnitGlyph
+  x: number
+  y: number
+}
+
+/** A word the font shapes as a whole. Null when its letters are simply set side by side. */
+export function fontWord(font: TextFontData, style: TextFontStyle, word: string): WordPiece[] | null {
+  if (!font.words || !Object.hasOwn(font.words, word)) return null
+  return font.words[word].map(([letters, form, advance, x, y]) => ({
+    letters,
+    // The word knows its own spacing, which may differ from the letter's.
+    glyph: { ...drawnGlyph(font, style, font.forms![form]), advance: advance / font.capHeight },
+    x: x / font.capHeight,
+    y: -y / font.capHeight,
+  }))
 }
 
 export function fontKerning(font: TextFontData, left: string, right: string): number {
@@ -201,8 +223,9 @@ function fingerprint(value: string): string {
 }
 
 export function buildTextFontData(data: Omit<TextFontData, 'key'>): TextFontData {
-  const { id, name, capHeight, glyphs, kerning } = data
-  const font = { id, name, key: fingerprint(JSON.stringify([capHeight, glyphs, kerning])), capHeight, glyphs, kerning }
+  const { id, name, capHeight, glyphs, kerning, words, forms } = data
+  const shaped = words && forms ? { words, forms } : {}
+  const font = { id, name, key: fingerprint(JSON.stringify([capHeight, glyphs, kerning, ...Object.values(shaped)])), capHeight, glyphs, kerning, ...shaped }
   checkedFonts.add(font)
   return font
 }
@@ -214,6 +237,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function checkedGlyph({ advance, path }: Record<string, unknown>): TextFontGlyph | null {
+  if (typeof advance !== 'number' || !Number.isFinite(advance) || typeof path !== 'string' || !PATH_PATTERN.test(path)) return null
+  return { advance, path }
+}
+
+function checkedWords(words: unknown, forms: unknown): Pick<TextFontData, 'words' | 'forms'> {
+  if (!isRecord(words) || !isRecord(forms)) return {}
+  const shapes = Object.fromEntries(Object.entries(forms).flatMap(([id, form]): [string, TextFontGlyph][] => {
+    const glyph = isRecord(form) ? checkedGlyph(form) : null
+    return glyph ? [[id, glyph]] : []
+  }))
+  const isPiece = (piece: unknown): piece is TextFontWordPiece => (
+    Array.isArray(piece) && piece.length === 5 && typeof piece[0] === 'string' && typeof piece[1] === 'string' && Object.hasOwn(shapes, piece[1])
+    && piece.slice(2).every((entry) => typeof entry === 'number' && Number.isFinite(entry))
+  )
+  const usable = Object.entries(words).filter((entry): entry is [string, TextFontWordPiece[]] => (
+    Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isPiece)
+  ))
+  return usable.length > 0 ? { words: Object.fromEntries(usable), forms: shapes } : {}
+}
+
 /** Font data as a file carries it, checked. Undefined when it cannot draw anything. */
 export function normalizeTextFontData(value: unknown): TextFontData | undefined {
   if (!isRecord(value) || !isRecord(value.glyphs)) return undefined
@@ -223,14 +267,13 @@ export function normalizeTextFontData(value: unknown): TextFontData | undefined 
   const glyphs: Record<string, TextFontGlyph> = {}
   for (const [char, glyph] of Object.entries(value.glyphs)) {
     if ([...char].length !== 1 || !isRecord(glyph)) continue
-    const { advance, path } = glyph
-    if (typeof advance !== 'number' || !Number.isFinite(advance) || typeof path !== 'string' || !PATH_PATTERN.test(path)) continue
-    glyphs[char] = { advance, path }
+    const checked = checkedGlyph(glyph)
+    if (checked) glyphs[char] = checked
   }
   if (Object.keys(glyphs).length === 0) return undefined
   const kerning = Object.fromEntries(
     Object.entries(isRecord(value.kerning) ? value.kerning : {})
       .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])),
   )
-  return buildTextFontData({ id, name: typeof name === 'string' ? name : id, capHeight, glyphs, kerning })
+  return buildTextFontData({ id, name: typeof name === 'string' ? name : id, capHeight, glyphs, kerning, ...checkedWords(value.words, value.forms) })
 }

@@ -21,6 +21,7 @@
  * they reach nothing outside: there are no commands for files or devices.
  */
 
+import type { DecodeJpeg } from './filters'
 import { ArtworkError, type ArtworkRecorder } from '../artwork'
 import { LATIN1_ENCODING, STANDARD_ENCODING, type OutlineFont } from '../glyphs'
 import type { AffineMatrix2D } from '../../normalize'
@@ -50,6 +51,8 @@ export interface InterpreterOptions {
   base: AffineMatrix2D
   /** A shipped font for this name; may throw to have it loaded first. */
   standIn: (name: string) => OutlineFont | null
+  /** The samples of a JPEG picture. */
+  decodeJpeg?: DecodeJpeg
 }
 
 export class Interpreter {

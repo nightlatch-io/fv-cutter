@@ -43,6 +43,7 @@ import { isToolNumber } from '../../toolNumbers'
 import { invalidToolPresetField } from '../../toolPresets'
 import { normalizeTextFontId, normalizeTextStencil } from '../../text'
 import { normalizeTextBlock, normalizeTextString, usesTextBlock } from '../../text/textSettings'
+import { normalizeTextReshapes } from '../../text/textReshape'
 import { idNumericSuffix } from './ids'
 import { isSolid } from './featureRoles'
 import { barSeedsModel } from './projectType'
@@ -104,6 +105,10 @@ function normalizedStencil(text: TextFeatureData): Pick<TextFeatureData, 'stenci
   return text.stencil === undefined ? {} : { stencil: normalizeTextStencil(text.stencil) }
 }
 
+function normalizedReshape(text: TextFeatureData): Pick<TextFeatureData, 'reshape'> {
+  return text.reshape === undefined ? {} : { reshape: normalizeTextReshapes(text.reshape) }
+}
+
 export function normalizeFeatureZRange(feature: SketchFeature): SketchFeature {
   const safeFeature = {
     ...feature,
@@ -114,6 +119,7 @@ export function normalizeFeatureZRange(feature: SketchFeature): SketchFeature {
         text: normalizeTextString(feature.text.text, !!feature.text.lines || !!feature.text.box) || 'TEXT',
         fontId: normalizeTextFontId(feature.text.fontId, feature.text.style),
         ...normalizedStencil(feature.text),
+        ...normalizedReshape(feature.text),
       }
       : null,
     sketch: {
@@ -151,8 +157,8 @@ export function normalizeFeatureDefinition(definition: FeatureDefinition): Featu
     ...(definition.canned !== undefined
       ? { canned: cloneCannedShapeData(definition.canned) }
       : {}),
-    ...(definition.text && (definition.text.stencil !== undefined || usesTextBlock(definition.text))
-      ? { text: { ...definition.text, ...normalizedStencil(definition.text), ...normalizeTextBlock(definition.text) } }
+    ...(definition.text && (definition.text.stencil !== undefined || definition.text.reshape !== undefined || usesTextBlock(definition.text))
+      ? { text: { ...definition.text, ...normalizedStencil(definition.text), ...normalizedReshape(definition.text), ...normalizeTextBlock(definition.text) } }
       : {}),
     regionMaskMode: normalizeRegionMaskMode(definition.operation, definition.regionMaskMode),
   }
@@ -266,6 +272,25 @@ export function dedupeProjectIds(project: Project): Project {
   }
 }
 
+/** The size of an edge route's set leads, kept only while the operation uses them and every number is sound. */
+function normalizedSetLead(operation: Operation): Pick<Operation, 'setLead'> {
+  const lead = operation.setLead
+  if (operation.xyLeadStrategy !== 'set' || !lead
+    || (operation.kind !== 'edge_route_inside' && operation.kind !== 'edge_route_outside')) return { setLead: undefined }
+  const size = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0)
+  return {
+    setLead: {
+      shape: lead.shape === 'arc' ? 'arc' : 'line',
+      in: lead.in !== false,
+      out: lead.out !== false,
+      length: size(lead.length),
+      angle: Number.isFinite(lead.angle) ? Math.min(90, Math.max(0, lead.angle)) : 45,
+      radius: size(lead.radius),
+      overcut: size(lead.overcut),
+    },
+  }
+}
+
 export function normalizeOperation(rawOperation: Operation, project: Project, index: number): Operation {
   // Migrate the retired recursive skeleton op to the medial-axis op (issue
   // #279). Legacy parameters stay serialized for compatibility; the current
@@ -315,7 +340,11 @@ export function normalizeOperation(rawOperation: Operation, project: Project, in
         || operation.kind === 'edge_route_inside'
         || operation.kind === 'edge_route_outside')
       ? ('arc' as const)
-      : undefined,
+      : operation.xyLeadStrategy === 'set'
+        && (operation.kind === 'edge_route_inside' || operation.kind === 'edge_route_outside')
+        ? ('set' as const)
+        : undefined,
+    ...normalizedSetLead(operation),
     // Vertical overcut (issue #834) is not backfilled either: absent is zero,
     // so a saved project keeps its bytes and its motion. The stored value is
     // kept exactly — a negative, non-finite or over-limit amount is refused by

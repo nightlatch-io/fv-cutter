@@ -123,6 +123,19 @@
   color: var(--text);
 }
 
+.drawing-panel__measures {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.drawing-panel__measures dd {
+  margin: 0;
+  text-align: right;
+}
+
 .drawing-panel__issues {
   display: grid;
   gap: 2px;
@@ -166,6 +179,24 @@
   fill: none;
   stroke: var(--toolpath-cut);
   opacity: 0.75;
+}
+
+.drawing-overlay__line {
+  fill: none;
+  stroke: var(--toolpath-cut);
+}
+
+.drawing-overlay__cut {
+  fill: none;
+  stroke: var(--danger-text);
+  stroke-linecap: round;
+}
+
+.drawing-overlay__surface {
+  fill: transparent;
+  pointer-events: all;
+  cursor: crosshair;
+  touch-action: none;
 }
 
 .drawing-overlay__dot {

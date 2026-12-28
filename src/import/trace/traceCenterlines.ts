@@ -23,6 +23,7 @@
 import type { Point, SketchProfile } from '../../types/project'
 import { transformProfile } from '../normalize'
 import { fitClosedOutline, fitOpenLine } from './fitOutline'
+import { inkRidges } from './inkRidges'
 import {
   MAX_TRACED_SHAPES,
   clampSmoothing,
@@ -35,6 +36,11 @@ import {
   type TraceResult,
   type TraceSettings,
 } from './traceImage'
+
+export interface CenterlineSettings extends TraceSettings {
+  /** Find strokes by their shape rather than their darkness, for blurred, faint or uneven ones. */
+  soft?: boolean
+}
 
 const between = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
 
@@ -100,6 +106,8 @@ function thin(mask: Uint8Array, width: number): void {
 
 /** How far below the cutoff a stroke may fade, as a share of the cutoff. */
 const FADED = 0.7
+/** The same for strokes found by their crest, which nothing but another stroke leads on to. */
+const FADED_CREST = 0.5
 /** A faded sample this much weaker than what is beside it is the stroke's soft edge, not its middle. */
 const SOFT_EDGE = 0.6
 /** Growing by more than this share of what is clearly marked means it is running into the paper's grain. */
@@ -110,7 +118,7 @@ const MOST_FADED = 0.35
  * A pen or chalk line pressed lighter for a moment stays one line that way,
  * while faint marks that no clear stroke leads to are still left out.
  */
-function markStrokes(levels: Float32Array, cols: number, threshold: number): Uint8Array {
+function markStrokes(levels: Float32Array, cols: number, threshold: number, faded = FADED, mostFaded = MOST_FADED): Uint8Array {
   const clear = Uint8Array.from(levels, (level) => (level > threshold ? 1 : 0))
   const mask = clear.slice()
   const rows = levels.length / cols
@@ -126,13 +134,13 @@ function markStrokes(levels: Float32Array, cols: number, threshold: number): Uin
   const offsets = neighbourOffsets(cols)
   const reached: number[] = []
   for (let i = 0; i < mask.length; i += 1) if (mask[i]) reached.push(i)
-  let room = reached.length * MOST_FADED
+  let room = reached.length * mostFaded
   while (reached.length > 0) {
     const from = reached.pop()!
     for (const offset of offsets) {
       const i = from + offset
       // The border is empty, so a marked sample always has all its neighbours.
-      if (mask[i] || levels[i] <= threshold * FADED || levels[i] <= strongestNear(i) * SOFT_EDGE) continue
+      if (mask[i] || levels[i] <= threshold * faded || levels[i] <= strongestNear(i) * SOFT_EDGE) continue
       room -= 1
       if (room < 0) return clear
       mask[i] = 1
@@ -525,13 +533,14 @@ function marksOf(junctions: Junction[], pieces: Piece[]): number[] {
   return mark.map((_, i) => root(i))
 }
 
-export function traceCenterlines(image: TraceImage, settings: TraceSettings): TraceResult {
+export function traceCenterlines(image: TraceImage, settings: CenterlineSettings): TraceResult {
   const { threshold, invert, width } = settings
   if (!hasUsableSize(settings) || !(threshold > 0 && threshold < 1)) return { ok: false, reason: 'invalid-size', count: 0 }
   const smoothing = clampSmoothing(settings.smoothing)
   const cols = image.cols + 2
-  const levels = paddedLevels(markLevels(image, invert), image.cols, image.rows, 0.3 + smoothing * 0.25)
-  const mask = markStrokes(levels, cols, threshold)
+  const marks = markLevels(image, invert)
+  const levels = paddedLevels(settings.soft ? inkRidges(marks, image.cols, image.rows) : marks, image.cols, image.rows, 0.3 + smoothing * 0.25)
+  const mask = settings.soft ? markStrokes(levels, cols, threshold, FADED_CREST, Infinity) : markStrokes(levels, cols, threshold)
   const depth = depths(mask, cols)
   thin(mask, cols)
   const skeleton = readSkeleton(mask, depth, cols)
@@ -573,7 +582,7 @@ export function traceCenterlines(image: TraceImage, settings: TraceSettings): Tr
   })
 
   const drawn: Drawn = { levels, depth, cols, rows: image.rows + 2, threshold }
-  const options = { ...fitOptions(smoothing), tolerance: 0.5 + smoothing * 0.12, cornerReach: 6 }
+  const options = { ...fitOptions(smoothing, settings.corners), tolerance: 0.5 + smoothing * 0.12, cornerReach: 6 }
   const finish = ({ points, closed, freeEnds }: Line): SketchProfile => {
     const sigma = 1 + smoothing * 0.4
     const even = smooth(centre(smooth(points, closed, sigma), closed, freeEnds, drawn), closed, sigma)

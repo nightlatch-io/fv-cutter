@@ -27,6 +27,8 @@
 
 import {
   OPERATION_FIELDS,
+  fittedLeadApplies,
+  setLeadApplies,
   OPERATION_FIELD_GROUPS,
   OPERATION_FIELD_GROUP_IDS,
   OPERATION_FIELD_IDS,
@@ -401,11 +403,11 @@ function testXyLeadIsOfferedOnEdgeRoutesButNotTrochoidalOnes() {
       `a trochoidal ${kind} does not`)
 
     // Stock left on a ROUGHING pass means a finish pass comes back and machines
-    // the mark away, so the generator emits no lead — and the row goes with it
-    // rather than offering a setting that cannot change the program (#708).
-    assert(!field.appliesTo(makeOperation({
-      kind, pass: 'rough', edgeStrategy: 'contour', stockToLeaveRadial: 0.5,
-    })), `a ${kind} roughing pass leaving stock does not offer it`)
+    // the mark away, so the generator fits no lead (#708). A lead sized by the
+    // user is cut all the same, so the row stays for that one.
+    const leavesStock = makeOperation({ kind, pass: 'rough', edgeStrategy: 'contour', stockToLeaveRadial: 0.5 })
+    assert(!fittedLeadApplies(leavesStock), `a ${kind} roughing pass leaving stock gets no fitted lead`)
+    assert(setLeadApplies(leavesStock) && field.appliesTo(leavesStock), `but a ${kind} can be given one by hand`)
     // A FINISH pass cuts the wall it leaves whatever the stock field says.
     assert(field.appliesTo(makeOperation({ kind, pass: 'finish', stockToLeaveRadial: 0.5 })),
       `but a finish ${kind} still does`)

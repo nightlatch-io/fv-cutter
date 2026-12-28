@@ -88,6 +88,8 @@ export const bookletEn = {
   'booklet.entryStrategy.helix': 'Helix',
   'booklet.entryStrategy.ramp': 'Ramp',
   'booklet.xyLead.arc': 'Tangent arc',
+  'booklet.xyLead.setLine': 'Straight line',
+  'booklet.xyLead.setArc': 'Arc',
   'booklet.label.cleanWallCorners': 'Round wall corners',
   'booklet.label.cornerRelief': 'Corner relief',
   'booklet.label.verticalOvercut': 'Vertical overcut',

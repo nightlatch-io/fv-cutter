@@ -91,7 +91,7 @@ declare module 'clipper-lib' {
     EndType: {
       etClosedPolygon: number
       etOpenSquare: number
-      etOpenRound: number
+      etOpenRound: number; etOpenButt: number
     }
   }
 

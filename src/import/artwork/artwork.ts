@@ -24,6 +24,7 @@ import { getProfileBounds, type Point, type Segment, type SketchProfile } from '
 import { convertLength, type Units } from '../../utils/units'
 import { isProfileDegenerate, transformProfile, type AffineMatrix2D } from '../normalize'
 import type { ImportedShape, ImportSourceType } from '../types'
+import { cutArea, cutLine, type OutlineArea } from '../../sketch/outlineArea'
 
 /** What the file holds that the import leaves out or changes; the dialog words these. */
 export type ArtworkNote = 'pictures' | 'masks' | 'text-missing' | 'font-replaced' | 'unknown-commands'
@@ -41,6 +42,18 @@ export interface ArtworkLayer {
   visible: boolean
 }
 
+/** A picture placed on the page. */
+export interface ArtworkPicture {
+  width: number
+  height: number
+  /** Red, green, blue and opacity of every pixel, from the top left. */
+  rgba: Uint8ClampedArray
+  /** From fractions of the picture, 0,0 at its top left and 1,1 at its bottom right, to the page. */
+  matrix: AffineMatrix2D
+  clip: ArtworkClip
+  layer: string | null
+}
+
 export interface Artwork {
   /** Page size in points. */
   width: number
@@ -48,6 +61,7 @@ export interface Artwork {
   page: number
   pageCount: number
   paths: ArtworkPath[]
+  pictures: ArtworkPicture[]
   /** Only the layers that hold something, in drawing order. */
   layers: ArtworkLayer[]
   notes: ArtworkNote[]
@@ -75,7 +89,7 @@ export interface ArtworkBounds {
 /** The area painting is limited to, with the outline that limits it when that is not a plain rectangle. */
 export interface ArtworkClip {
   bounds: ArtworkBounds
-  outline: SketchProfile[] | null
+  outline: OutlineArea | null
 }
 
 export interface ArtworkPaint {
@@ -83,15 +97,22 @@ export interface ArtworkPaint {
   /** The fill is white, like the paper. */
   white: boolean
   stroke: boolean
+  /** Overlapping outlines cancel out instead of adding up. */
+  evenOdd?: boolean
 }
 
 /** More outlines than this would leave the sketch unusable. */
 const MAX_PATHS = 20_000
+const MAX_PICTURES = 50
+/** All the pictures of a page together. */
+const MAX_PICTURE_PIXELS = 64_000_000
+/** Pixels and points; smaller pictures are shadows, dots and swatches. */
+const SMALLEST_PICTURE = 8
 /** Points; a five-hundredth of a millimetre. */
 const NEAR = 0.005
 
-function near(a: Point, b: Point): boolean {
-  return Math.abs(a.x - b.x) <= NEAR && Math.abs(a.y - b.y) <= NEAR
+function near(a: Point, b: Point, slack = NEAR): boolean {
+  return Math.abs(a.x - b.x) <= slack && Math.abs(a.y - b.y) <= slack
 }
 
 export function applyMatrix(m: AffineMatrix2D, x: number, y: number): Point {
@@ -166,6 +187,14 @@ export function boundsOf(subpaths: readonly SketchProfile[]): ArtworkBounds | nu
   return out
 }
 
+function overlaps(a: ArtworkBounds, b: ArtworkBounds): boolean {
+  return a.maxX >= b.minX - NEAR && a.minX <= b.maxX + NEAR && a.maxY >= b.minY - NEAR && a.minY <= b.maxY + NEAR
+}
+
+function joined(a: ArtworkBounds, b: ArtworkBounds): ArtworkBounds {
+  return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) }
+}
+
 function within(inner: ArtworkBounds, outer: ArtworkBounds, slack: number): boolean {
   return inner.minX >= outer.minX - slack && inner.minY >= outer.minY - slack
     && inner.maxX <= outer.maxX + slack && inner.maxY <= outer.maxY + slack
@@ -194,7 +223,7 @@ function cornersOf(subpath: SketchProfile): Point[] | null {
 }
 
 /** Narrows a clip by a path. A rectangle only moves the limits; anything else is kept as an outline too. */
-export function narrowClip(clip: ArtworkClip, subpaths: readonly SketchProfile[]): ArtworkClip {
+export function narrowClip(clip: ArtworkClip, subpaths: readonly SketchProfile[], evenOdd = false): ArtworkClip {
   const drawn = subpaths.filter((subpath) => subpath.segments.length > 0)
   const b = boundsOf(drawn)
   if (!b) return { bounds: { minX: 0, minY: 0, maxX: -1, maxY: -1 }, outline: null }
@@ -202,7 +231,33 @@ export function narrowClip(clip: ArtworkClip, subpaths: readonly SketchProfile[]
     minX: Math.max(clip.bounds.minX, b.minX), minY: Math.max(clip.bounds.minY, b.minY),
     maxX: Math.min(clip.bounds.maxX, b.maxX), maxY: Math.min(clip.bounds.maxY, b.maxY),
   }
-  return { bounds, outline: isRectangle(drawn) ? clip.outline : drawn }
+  if (isRectangle(drawn)) return { bounds, outline: clip.outline }
+  const area: OutlineArea = { outlines: drawn, evenOdd }
+  // A mask inside a mask leaves open what both do.
+  return { bounds, outline: clip.outline ? { outlines: cutArea(area, clip.outline), evenOdd: true } : area }
+}
+
+function boxOutline({ minX, minY, maxX, maxY }: ArtworkBounds): SketchProfile {
+  const outline = new OutlineBuilder()
+  outline.rect({ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY })
+  return outline.subpaths[0]
+}
+
+const UNIT_BOX = boxOutline({ minX: 0, minY: 0, maxX: 1, maxY: 1 })
+
+/** Whether a picture's mask takes something off it. */
+export function isClipped({ matrix, clip }: Pick<ArtworkPicture, 'matrix' | 'clip'>): boolean {
+  const b = boundsOf([transformProfile(UNIT_BOX, matrix)])
+  return clip.outline !== null || !b || !within(b, clip.bounds, 1)
+}
+
+/** Everything a clip leaves open, as one area. */
+export function clipArea({ bounds, outline }: ArtworkClip): OutlineArea {
+  const box: OutlineArea = { outlines: [boxOutline(bounds)], evenOdd: false }
+  if (!outline) return box
+  const b = boundsOf(outline.outlines)
+  if (!b || within(b, bounds, NEAR)) return outline
+  return { outlines: cutArea(outline, box), evenOdd: true }
 }
 
 /** Without repeated points, and closed when it ends where it started or is filled. */
@@ -243,6 +298,10 @@ function outlineKey(profile: SketchProfile): string {
 export class ArtworkRecorder {
   readonly page: ArtworkBounds
   readonly paths: ArtworkPath[] = []
+  readonly pictures: ArtworkPicture[] = []
+  private picturePixels = 0
+  /** Outlines whose cut area is already there, so that their edge is not drawn once more. */
+  private readonly filled = new Set<string>()
   private readonly notes = new Set<ArtworkNote>()
   private readonly seen = new Map<string, ArtworkPath>()
 
@@ -266,27 +325,79 @@ export class ArtworkRecorder {
     if (paint.fill && clip.outline && isRectangle(subpaths)) {
       const poured = boundsOf(subpaths)
       if (poured && within(clip.bounds, poured, NEAR)) {
-        this.paint('path', clip.outline, { ...paint, stroke: false }, { bounds: clip.bounds, outline: null }, layer)
+        const open = clipArea(clip)
+        this.paint('path', open.outlines, { ...paint, stroke: false, evenOdd: open.evenOdd }, { bounds: clip.bounds, outline: null }, layer)
         return
       }
     }
-    for (const subpath of subpaths) this.add(name, subpath, paint, clip, layer)
+    if (!this.isCut(subpaths, clip)) {
+      for (const subpath of subpaths) this.add(name, subpath, paint, layer)
+      return
+    }
+    const b = boundsOf(subpaths)
+    if (!b || !overlaps(b, clip.bounds)) return
+    // Only the edge of the paper, painted white, is worth nothing; so is what is left of it.
+    if (paint.white && !paint.stroke && within(this.page, b, 1) && isRectangle(subpaths)) return
+    const mask = clipArea(clip)
+    const key = `${layer ?? ''}\n${subpaths.map(outlineKey).join()}`
+    if (paint.fill) {
+      this.filled.add(key)
+      const area = { outlines: subpaths.filter((subpath) => subpath.segments.length > 0), evenOdd: paint.evenOdd ?? false }
+      for (const piece of cutArea(area, mask)) this.add(name, piece, paint, layer)
+    } else if (!this.filled.has(key)) {
+      for (const subpath of subpaths) {
+        const line = tidy(subpath, false)
+        if (line) for (const piece of cutLine(line, mask)) this.add(name, piece, paint, layer)
+      }
+    }
   }
 
-  private add(name: ArtworkPath['name'], subpath: SketchProfile, paint: ArtworkPaint, clip: ArtworkClip, layer: string | null): void {
+  /** Whether a mask may take something off. Artwork that only runs over the edge of the page is not masked. */
+  private isCut(subpaths: readonly SketchProfile[], clip: ArtworkClip): boolean {
+    if (clip.outline) return true
+    if (within(this.page, clip.bounds, 1)) return false
+    const b = boundsOf(subpaths)
+    return b !== null && !within(b, clip.bounds, 1)
+  }
+
+  /** `matrix` as in `ArtworkPicture`. */
+  picture(picture: ArtworkPicture): void {
+    const { width, height, matrix: m, clip, layer } = picture
+    const b = boundsOf([transformProfile(UNIT_BOX, m)])
+    if (!b || ![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite) || !overlaps(b, clip.bounds)) return
+    // Many programs send a large picture in strips.
+    const last = this.pictures[this.pictures.length - 1]
+    if (last && last.width === width && last.layer === layer
+      && near(applyMatrix(last.matrix, 0, 1), applyMatrix(m, 0, 0), 0.5) && near(applyMatrix(last.matrix, 1, 1), applyMatrix(m, 1, 0), 0.5)
+      && this.picturePixels + width * height <= MAX_PICTURE_PIXELS) {
+      const rgba = new Uint8ClampedArray(last.rgba.length + picture.rgba.length)
+      rgba.set(last.rgba)
+      rgba.set(picture.rgba, last.rgba.length)
+      Object.assign(last, {
+        rgba, height: last.height + height,
+        matrix: { ...last.matrix, c: last.matrix.c + m.c, d: last.matrix.d + m.d },
+        clip: { ...last.clip, bounds: joined(last.clip.bounds, clip.bounds) },
+      })
+      this.picturePixels += width * height
+      return
+    }
+    if (this.pictures.length >= MAX_PICTURES || this.picturePixels + width * height > MAX_PICTURE_PIXELS) {
+      this.notes.add('pictures')
+      return
+    }
+    this.picturePixels += width * height
+    this.pictures.push({ ...picture })
+  }
+
+  private add(name: ArtworkPath['name'], subpath: SketchProfile, paint: ArtworkPaint, layer: string | null): void {
     const profile = tidy(subpath, paint.fill)
     if (!profile || isProfileDegenerate(profile, NEAR)) return
     if (!profile.closed && !paint.stroke) return
     const b = getProfileBounds(profile)
     if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) return
-    if (b.maxX < clip.bounds.minX - NEAR || b.minX > clip.bounds.maxX + NEAR
-      || b.maxY < clip.bounds.minY - NEAR || b.minY > clip.bounds.maxY + NEAR) return
+    if (!overlaps(b, this.page)) return
     // The paper itself, painted white by many programs.
     if (paint.white && !paint.stroke && within(this.page, b, 1) && isRectangle([profile])) return
-    if (clip.outline || !within(b, clip.bounds, 1)) {
-      // Artwork that only runs over the edge of the page is not masked.
-      if (clip.outline || !within(this.page, clip.bounds, 1)) this.notes.add('masks')
-    }
 
     const key = `${layer ?? ''}\n${outlineKey(profile)}`
     const twin = this.seen.get(key)
@@ -303,10 +414,13 @@ export class ArtworkRecorder {
   }
 
   finish(page: number, pageCount: number, hiddenLayers: ReadonlySet<string> = new Set()): Artwork {
-    const names = [...new Set(this.paths.flatMap((path) => (path.layer === null ? [] : [path.layer])))]
+    const pictures = this.pictures.filter(({ width, height, matrix: { a, b, c, d } }) => Math.min(width, height) >= SMALLEST_PICTURE
+      && Math.min(Math.hypot(a, b), Math.hypot(c, d)) >= SMALLEST_PICTURE)
+    const names = [...new Set([...this.paths, ...pictures].flatMap(({ layer }) => (layer === null ? [] : [layer])))]
     return {
       width: this.page.maxX, height: this.page.maxY, page, pageCount,
       paths: this.paths,
+      pictures,
       layers: names.map((name) => ({ name, visible: !hiddenLayers.has(name) })),
       notes: [...this.notes],
     }

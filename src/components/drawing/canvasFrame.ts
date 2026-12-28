@@ -36,6 +36,8 @@ export interface CanvasFrame {
   /** Canvas pixels per CSS pixel. */
   ratio: number
   toWorld: (event: { clientX: number; clientY: number }) => Point
+  /** Hands a wheel turn on to the canvas underneath, which zooms and pans. */
+  passWheel: (event: WheelEvent) => void
 }
 
 export function useCanvasFrame(
@@ -73,6 +75,7 @@ export function useCanvasFrame(
       size,
       vt,
       ratio: size.width / size.cssWidth,
+      passWheel: (event) => { canvasRef.current?.dispatchEvent(new WheelEvent(event.type, event)) },
       toWorld: ({ clientX, clientY }) => {
         const rect = canvasRef.current!.getBoundingClientRect()
         return canvasToWorld(((clientX - rect.left) * size.width) / rect.width, ((clientY - rect.top) * size.height) / rect.height, vt)

@@ -66,3 +66,34 @@ export function CloseAction({ onClose }: { onClose: () => void }) {
   const { t } = useI18n()
   return <CanvasWorkflowAction icon="close" variant="cancel" label={t('drawing.close')} onClick={onClose} />
 }
+
+export function SelectField<T extends string>({ label, value, options, onChange }: {
+  label: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <label className="canvas-workflow-panel__field">
+      <span>{label}</span>
+      <select className="drawing-panel__select" value={value} onChange={(event) => onChange(event.currentTarget.value as T)}>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </label>
+  )
+}
+
+export function CheckField({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="canvas-workflow-panel__field">
+      <span>{label}</span>
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.currentTarget.checked)} />
+    </label>
+  )
+}
+
+/** The help line under a panel's fields, or what is wrong instead. */
+export function PanelNote({ problem, children }: { problem?: string | null; children?: string }) {
+  if (problem) return <p className="canvas-workflow-panel__warning" role="alert">{problem}</p>
+  return children ? <p className="canvas-workflow-panel__hint">{children}</p> : null
+}

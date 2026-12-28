@@ -231,6 +231,13 @@ function isStrictlyInside(
   return true
 }
 
+
+/** The first few names: a drawing can hold thousands of touching shapes. */
+function listNames(names: readonly string[]): string {
+  const LISTED = 5
+  return names.length <= LISTED ? names.join(', ') : `${names.slice(0, LISTED).join(', ')} and ${names.length - LISTED} more`
+}
+
 /**
  * Returns true when any edge of `a` touches, crosses, or overlaps any edge of `b`.
  * Paths are closed — the last vertex connects to the first.
@@ -396,7 +403,7 @@ function buildNestingTree(
   }
   if (edgeNames.length > 0) {
     warn(
-      `Ambiguous nesting: contours touch or intersect (${edgeNames.join(', ')}). ` +
+      `Ambiguous nesting: contours touch or intersect (${listNames(edgeNames)}). ` +
       'Imported as top-level Add features.',
     )
   }

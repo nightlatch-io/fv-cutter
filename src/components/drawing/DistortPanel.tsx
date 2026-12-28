@@ -18,12 +18,14 @@ import { useDeferredValue, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/i18nContext'
 import { ENVELOPE_PRESETS, envelopeMap, lineMap, mapProfile, moveCorner, moveHandle, presetEnvelope, sideEnds, type Envelope, type EnvelopePreset, type EnvelopeSide } from '../../sketch/distort'
 import { useProjectStore } from '../../store/projectStore'
-import { reshapeFeatures } from '../../store/helpers/outlineEdits'
+import { copyShapes } from '../../store/helpers/drawnShapes'
+import { reshapeFeatures, undoTextReshape } from '../../store/helpers/outlineEdits'
 import type { SketchProfile } from '../../types/project'
 import { exportGeometryTolerance } from '../../utils/units'
+import { CanvasWorkflowAction } from '../canvas/CanvasWorkflowAction'
 import { CanvasWorkflowPanel } from '../canvas/CanvasWorkflowPanel'
 import { profilesPath } from './canvasFrame'
-import { ApplyActions, NumberField } from './DrawingFields'
+import { ApplyActions, CheckField, NumberField } from './DrawingFields'
 import { DragDot, DrawingOverlay } from './DrawingOverlay'
 import { panelProps, type DrawingPanelProps } from './panelTypes'
 import { distortSubject } from './toolSubject'
@@ -52,6 +54,7 @@ export function DistortPanel({ project, sourceIds, frame, panel, onClose }: Draw
   const [followLines, setFollowLines] = useState(false)
   const [preset, setPreset] = useState<EnvelopePreset>('arch')
   const [amount, setAmount] = useState(40)
+  const [keep, setKeep] = useState(false)
   const [edited, setEdited] = useState<Envelope | null>(null)
   const subject = useMemo(() => distortSubject(project, sourceIds, followLines), [project, sourceIds, followLines])
   const envelope = useMemo(() => edited ?? (subject.box ? presetEnvelope(subject.box, preset, amount) : null), [edited, subject, preset, amount])
@@ -74,9 +77,18 @@ export function DistortPanel({ project, sourceIds, frame, panel, onClose }: Draw
   }
 
   function apply() {
-    if (!map) return
-    const result = reshapeFeatures(project, subject.ids, (profile) => mapProfile(profile, map, tolerance))
+    if (!map || !subject.box || !envelope) return
+    const start = keep ? copyShapes(project, subject.ids) : { project, ids: subject.ids }
+    const kept = followLines
+      ? { kind: 'lines' as const, box: subject.box, lines: subject.lines, tolerance }
+      : { kind: 'envelope' as const, box: subject.box, envelope, tolerance }
+    const result = reshapeFeatures(start.project, start.ids, (profile) => mapProfile(profile, map, tolerance), kept)
     applyDrawingEdit(() => result.project, result.ids)
+    onClose()
+  }
+
+  function straighten() {
+    applyDrawingEdit((current) => undoTextReshape(current, subject.ids))
     onClose()
   }
 
@@ -107,10 +119,16 @@ export function DistortPanel({ project, sourceIds, frame, panel, onClose }: Draw
             <p className={subject.box ? 'canvas-workflow-panel__hint' : 'canvas-workflow-panel__warning'}>{t(subject.box ? 'drawing.distort.hint' : 'drawing.nothing')}</p>
           </>
         )}
+        <CheckField label={t('drawing.keepOriginals')} checked={keep} onChange={setKeep} />
+        {subject.reshapedText && (
+          <div className="drawing-panel__row">
+            <CanvasWorkflowAction label={t('drawing.distort.undoText')} onClick={straighten} />
+          </div>
+        )}
       </CanvasWorkflowPanel>
       {frame && (
         <DrawingOverlay frame={frame}>
-          <path className="drawing-overlay__preview" d={profilesPath(preview, frame.vt)} strokeWidth={2 * frame.ratio} data-testid="drawing-preview" />
+          <path className={preview.some((outline) => outline.closed) ? 'drawing-overlay__preview' : 'drawing-overlay__line'} d={profilesPath(preview, frame.vt)} strokeWidth={2 * frame.ratio} data-testid="drawing-preview" />
           {!followLines && envelope && (
             <>
               <path className="drawing-overlay__envelope" d={profilesPath([envelopeOutline(envelope)], frame.vt)} strokeWidth={frame.ratio} />

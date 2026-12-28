@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { scaleReshape } from '../text/textReshape'
 import type { ToolCuttingSettings } from '../toolPresets'
 import type {
   BackdropImage,
@@ -241,6 +242,7 @@ function convertTextFeatureData(text: TextFeatureData | null | undefined, from: 
       ? { stencil: { ...text.stencil, bridgeWidth: convertLength(text.stencil.bridgeWidth, from, to) } }
       : {}),
     ...(text.box ? { box: { ...text.box, margin: convertLength(text.box.margin, from, to) } } : {}),
+    ...(text.reshape ? { reshape: text.reshape.map((entry) => scaleReshape(entry, convertLength(1, from, to))) } : {}),
   }
 }
 
@@ -401,6 +403,14 @@ function convertOperation(operation: Operation, from: Units, to: Units): Operati
         fitGap: convertLength(operation.inlay.fitGap, from, to),
       },
     } : {}),
+    ...(operation.setLead ? {
+      setLead: {
+        ...operation.setLead,
+        length: convertLength(operation.setLead.length, from, to),
+        radius: convertLength(operation.setLead.radius, from, to),
+        overcut: convertLength(operation.setLead.overcut, from, to),
+      },
+    } : {}),
     stockToLeaveRadial: convertLength(operation.stockToLeaveRadial, from, to),
     stockToLeaveAxial: convertLength(operation.stockToLeaveAxial, from, to),
     trochoidalCutWidth: operation.trochoidalCutWidth === undefined
@@ -523,7 +533,11 @@ export function convertProjectUnits(project: Project, toUnits: Units): Project {
       ]),
     ),
     ...(project.guidelines && {
-      guidelines: project.guidelines.map((guide) => ({ ...guide, position: convertLength(guide.position, fromUnits, toUnits) })),
+      guidelines: project.guidelines.map((guide) => ({
+        ...guide,
+        position: convertLength(guide.position, fromUnits, toUnits),
+        ...(guide.across === undefined ? {} : { across: convertLength(guide.across, fromUnits, toUnits) }),
+      })),
     }),
     annotations: project.annotations.map((annotation) => convertDimensionAnnotation(annotation, fromUnits, toUnits)),
     featureDefinitions: Object.fromEntries(

@@ -33,6 +33,7 @@ import { canStayDown, clearingControlApplies } from '../toolpaths/clearingContro
 import { resolvedEntryStrategy, supportsEntryStrategy } from '../toolpaths/entry'
 import { isFollowSurfaceRough } from '../toolpaths/roughSurfaceFollow'
 import { supportsXyLead } from '../toolpaths/xyLead'
+import { setLeadOf } from '../toolpaths/setLead'
 import { formatProgramNumber, projectExportsPerSetup, setupProgramNumber, setupStatesManualIndexing } from '../gcode/setupPrograms'
 import { manualIndexingApplies } from '../../store/helpers/projectType'
 import { getActiveMachineDefinition } from '../gcode/definitions'
@@ -559,6 +560,13 @@ function settingRows(operation: Operation, project: Project, tool: NormalizedToo
     rows.push({
       label: translate('booklet.label.xyLeadStrategy'),
       value: translate('booklet.xyLead.arc'),
+    })
+  }
+  const setLead = isTrochoidalEdgeRoughing(operation) ? null : setLeadOf(operation)
+  if (setLead) {
+    rows.push({
+      label: translate('booklet.label.xyLeadStrategy'),
+      value: `${translate(setLead.shape === 'arc' ? 'booklet.xyLead.setArc' : 'booklet.xyLead.setLine')} · ${lengthWithUnits(setLead.length, units)}`,
     })
   }
 

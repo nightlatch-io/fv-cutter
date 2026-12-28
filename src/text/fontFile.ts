@@ -17,10 +17,10 @@
 /**
  * Reads the user's font files: TrueType and OpenType (also inside WOFF files and
  * collections), and SVG fonts, which is how most single-line engraving fonts come.
- * One letter is one glyph: ligatures and other automatic swaps are not applied.
+ * Letters are stored one by one; words the font joins or changes are stored whole beside them.
  */
 
-import type { Point, TextFontData, TextFontGlyph, TextFontStyle } from '../types/project'
+import type { Point, TextFontData, TextFontGlyph, TextFontStyle, TextFontWordPiece } from '../types/project'
 import { profileVertices } from '../types/project'
 import { parsePathProfiles } from '../import/svg'
 import { buildTextFontData, contourArea, flattenGlyphPath } from './fontGlyphs'
@@ -45,6 +45,8 @@ interface FontFace {
   capHeight: number
   glyph: (char: string) => TextFontGlyph | null
   kerning: (left: string, right: string) => number
+  /** The font's own way to draw a word, where that is not letter by letter. */
+  word?: (word: string) => { pieces: TextFontWordPiece[]; forms: Record<string, TextFontGlyph> } | null
 }
 
 /** Straight letters: drawn as single lines they enclose nothing, as outlines they always do. */
@@ -135,7 +137,18 @@ function userFont(face: FontFace): UserFont {
         const value = kern(left, right)
         if (value) kerning[left + right] = value
       })
-      return buildTextFontData({ id: face.id, name: face.name, capHeight: face.capHeight, glyphs: used, kerning })
+      const words: Record<string, TextFontWordPiece[]> = {}
+      const forms: Record<string, TextFontGlyph> = {}
+      for (const word of new Set(text.split(/\s+/).filter(Boolean))) {
+        const shaped = face.word?.(word)
+        if (!shaped) continue
+        words[word] = shaped.pieces
+        for (const [id, form] of Object.entries(shaped.forms)) forms[id] = style === 'skeleton' ? { ...form, path: strokePath(form.path, face.capHeight) } : form
+      }
+      return buildTextFontData({
+        id: face.id, name: face.name, capHeight: face.capHeight, glyphs: used, kerning,
+        ...(Object.keys(words).length > 0 ? { words, forms } : {}),
+      })
     },
   }
 }
@@ -151,6 +164,13 @@ export function storedUserFont(data: TextFontData, style: TextFontStyle): UserFo
   }
 }
 
+interface FontkitGlyph {
+  id: number
+  codePoints: number[]
+  advanceWidth: number
+  path: { commands: Array<{ command: string; args: number[] }> }
+}
+
 /** The parts of fontkit used here; its own type file leaves some of them out. */
 interface FontkitFont {
   postscriptName: string | null
@@ -158,11 +178,8 @@ interface FontkitFont {
   unitsPerEm: number
   capHeight: number
   hasGlyphForCodePoint: (codePoint: number) => boolean
-  glyphForCodePoint: (codePoint: number) => {
-    advanceWidth: number
-    path: { commands: Array<{ command: string; args: number[] }> }
-  }
-  layout: (text: string, features: Record<string, boolean>) => { glyphs: unknown[]; positions: Array<{ xAdvance: number }> }
+  glyphForCodePoint: (codePoint: number) => FontkitGlyph
+  layout: (text: string, features?: Record<string, boolean>) => { glyphs: FontkitGlyph[]; positions: Array<{ xAdvance: number; xOffset: number; yOffset: number }> }
 }
 
 const PATH_COMMANDS: Record<string, string> = {
@@ -171,17 +188,20 @@ const PATH_COMMANDS: Record<string, string> = {
 /** Swaps that would replace letters while a pair's spacing is measured. */
 const PLAIN_LETTERS = { liga: false, clig: false, calt: false, dlig: false }
 
+function storedGlyph(read: FontkitGlyph): TextFontGlyph {
+  return {
+    advance: read.advanceWidth,
+    path: read.path.commands
+      .map(({ command, args }) => (PATH_COMMANDS[command] ?? '') + args.map(number).join(' '))
+      .join(''),
+  }
+}
+
 function openTypeFace(font: FontkitFont, fallbackName: string): FontFace {
   const glyph = (char: string): TextFontGlyph | null => {
     const codePoint = char.codePointAt(0)!
     if (!font.hasGlyphForCodePoint(codePoint)) return null
-    const read = font.glyphForCodePoint(codePoint)
-    return {
-      advance: read.advanceWidth,
-      path: read.path.commands
-        .map(({ command, args }) => (PATH_COMMANDS[command] ?? '') + args.map(number).join(' '))
-        .join(''),
-    }
+    return storedGlyph(font.glyphForCodePoint(codePoint))
   }
   const measured = pathTop(glyph('H')?.path ?? '') || pathTop(glyph('X')?.path ?? '')
   // A stated capital height is trusted unless it is absent or plainly wrong.
@@ -200,6 +220,24 @@ function openTypeFace(font: FontkitFont, fallbackName: string): FontFace {
       if (run.positions.length !== 2) return 0
       const plain = font.glyphForCodePoint(left.codePointAt(0)!).advanceWidth
       return Number((run.positions[0].xAdvance - plain).toFixed(2))
+    },
+    word: (word) => {
+      const chars = [...word]
+      const plain = chars.map((char) => char.codePointAt(0)!)
+      if (chars.length < 2 || !plain.every((code) => font.hasGlyphForCodePoint(code))) return null
+      const run = font.layout(word)
+      const usual = run.glyphs.length === chars.length
+        && run.glyphs.every((glyph, index) => glyph.id === font.glyphForCodePoint(plain[index]).id)
+        && run.positions.every(({ xOffset, yOffset }) => !xOffset && !yOffset)
+      if (usual) return null
+      const round = (value: number): number => Number(value.toFixed(2))
+      return {
+        pieces: run.glyphs.map((glyph, index) => {
+          const { xAdvance, xOffset, yOffset } = run.positions[index]
+          return [String.fromCodePoint(...glyph.codePoints), String(glyph.id), round(xAdvance), round(xOffset), round(yOffset)]
+        }),
+        forms: Object.fromEntries(run.glyphs.map((glyph) => [String(glyph.id), storedGlyph(glyph)])),
+      }
     },
   }
 }

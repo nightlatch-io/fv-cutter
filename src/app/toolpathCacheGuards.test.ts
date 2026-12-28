@@ -134,6 +134,7 @@ const OPERATION_FIELD_CLASSIFICATION: Record<keyof Operation, FieldClass> = {
   entryRampAngle: 'compare',
   entryHelixDiameterPercent: 'compare',
   xyLeadStrategy: 'compare',
+  setLead: 'compare',
   pocketSlotFeedPercent: 'compare',
   pocketFeedReduction: 'compare',
   roundOutsideCorners: 'compare',

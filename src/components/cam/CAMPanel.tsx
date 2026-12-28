@@ -108,6 +108,8 @@ import { effectiveToolNumber, projectToolNumber } from '../../toolNumbers'
 import { ToolNumberField } from './ToolNumberField'
 import { ToolPresetEditor } from './ToolPresetEditor'
 import { OperationPresetPicker } from './OperationPresetPicker'
+import { SetLeadFields } from './SetLeadFields'
+import { defaultSetLead } from '../../engine/toolpaths/setLead'
 import { exportDialectLabels } from '../export/exportDialectLabels'
 import { getActiveMachineDefinition } from '../../engine/gcode/definitions'
 import {
@@ -116,6 +118,9 @@ import {
   isTrochoidalOperation,
   operationFieldsForGroup,
   operationGroupSummaryField,
+  cutsPastItsLine,
+  fittedLeadApplies,
+  setLeadApplies,
   resolvedEntryStrategy,
   stockRadialRefVariant,
   type OperationFieldId,
@@ -1102,6 +1107,7 @@ export function CAMPanel({
       ? normalizeToolForProject(selectedOperationTool, project)
       : null
     const operationToolInUnits = toolInProjectUnits(selectedOperationTool, project.meta.units)
+    const leadToolDiameter = operationTool?.diameter ?? 0
     const ballRadius = operationTool?.type === 'ball_endmill'
       ? operationTool.radius
       : operationTool?.type === 'tapered_ball_endmill'
@@ -2198,6 +2204,7 @@ export function CAMPanel({
         </>
       ),
       xyLeadStrategy: () => (
+        <>
         <label
           className="properties-field"
           title={camT('cam.operation.xyLeadStrategyTooltip')}
@@ -2207,12 +2214,25 @@ export function CAMPanel({
             value={operation.xyLeadStrategy ?? 'none'}
             options={[
               { value: 'none', label: camT('cam.operation.xyLeadNone') },
-              { value: 'arc', label: camT('cam.operation.xyLeadArc') },
+              ...(fittedLeadApplies(operation) || operation.xyLeadStrategy === 'arc' ? [{ value: 'arc' as const, label: camT('cam.operation.xyLeadArc') }] : []),
+              ...(setLeadApplies(operation) ? [{ value: 'set' as const, label: camT('cam.setLead.option') }] : []),
             ]}
-            onChange={(value) => updateOperation(operation.id, { xyLeadStrategy: value })}
+            onChange={(value) => updateOperation(operation.id, {
+              xyLeadStrategy: value,
+              ...(value === 'set' ? { setLead: operation.setLead ?? defaultSetLead(leadToolDiameter) } : {}),
+            })}
           />
-          <OperationParameterReference kind="xyLeadStrategy" variant={operation.xyLeadStrategy ?? 'none'} />
+          <OperationParameterReference kind="xyLeadStrategy" variant={operation.xyLeadStrategy === 'set' ? 'arc' : operation.xyLeadStrategy ?? 'none'} />
         </label>
+        {operation.xyLeadStrategy === 'set' && setLeadApplies(operation) ? (
+          <SetLeadFields
+            operation={operation}
+            toolDiameter={leadToolDiameter}
+            units={project.meta.units}
+            onChange={(setLead) => updateOperation(operation.id, { setLead })}
+          />
+        ) : null}
+        </>
       ),
       retractHeight: () => (
         <label className="properties-field">
@@ -2320,12 +2340,12 @@ export function CAMPanel({
         </label>
       ),
       stockToLeaveRadial: () => (
-        <label className="properties-field">
+        <label className="properties-field" title={cutsPastItsLine(operation) ? camT('cam.operation.stockBelowZero') : undefined}>
           <span>{camT('cam.operation.stockToLeaveRadial')}</span>
           <DraftLengthInput
             value={operation.stockToLeaveRadial}
             units={project.meta.units}
-            min={0}
+            {...(cutsPastItsLine(operation) ? {} : { min: 0 })}
             onCommit={(value) => updateOperation(operation.id, { stockToLeaveRadial: value })}
           />
           {/* On a rotary operation the cleared wall is the bar's circumference,

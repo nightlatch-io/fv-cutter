@@ -27,9 +27,10 @@ export interface ArtworkRequest {
 export type ArtworkResponse = { artwork: Artwork } | { error: ArtworkErrorCode; detail: string }
 
 const FONT_URLS = import.meta.glob<string>('/node_modules/pdfjs-dist/standard_fonts/*.{pfb,ttf}', { query: '?url', import: 'default', eager: true })
+const DECODER_URLS = import.meta.glob<string>('/node_modules/pdfjs-dist/wasm/{jbig2,openjpeg}.wasm', { query: '?url', import: 'default', eager: true })
 
 async function loadFont(fileName: string): Promise<Uint8Array> {
-  const url = FONT_URLS[`/node_modules/pdfjs-dist/standard_fonts/${fileName}`]
+  const url = FONT_URLS[`/node_modules/pdfjs-dist/standard_fonts/${fileName}`] ?? DECODER_URLS[`/node_modules/pdfjs-dist/wasm/${fileName}`]
   if (!url) throw new Error(`No font ${fileName}`)
   const response = await fetch(url)
   if (!response.ok) throw new Error(`No font ${fileName}`)

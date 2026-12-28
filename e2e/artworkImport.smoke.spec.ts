@@ -19,7 +19,7 @@
 import { test, expect } from './fixtures'
 import { getProject } from './helpers'
 import { openImportDialog } from './importGeometry.helpers'
-import { epsFile, layeredPdf, lockedPdf } from '../src/test/artworkFixtures'
+import { epsFile, layeredPdf, lockedPdf, picturePdf } from '../src/test/artworkFixtures'
 
 function folders(project: Record<string, unknown>): string[] {
   return (project.featureFolders as Array<{ name: string }>).map((folder) => folder.name)
@@ -68,4 +68,24 @@ test('an EPS is imported at its real size', async ({ app }) => {
   const project = await getProject(app.page)
   expect(project.features).toHaveLength(2)
   expect(folders(project)).toEqual(['sign'])
+})
+
+test('pictures in a PDF are traced in place, or one by one with their own settings', async ({ app }) => {
+  const dialog = await openImportDialog(app.page)
+  const file = { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await picturePdf()) }
+  await dialog.locator('input[type="file"]').setInputFiles(file)
+  // A page with nothing but pictures starts with tracing on.
+  await expect(dialog.locator('[data-testid="import-artwork-trace-pictures"]')).toBeChecked()
+  await dialog.locator('.dialog-footer .btn-primary').click()
+  await expect(dialog).not.toBeVisible()
+  const traced = (await getProject(app.page)).features
+  expect(traced).toHaveLength(3)
+
+  const again = await openImportDialog(app.page)
+  await again.locator('input[type="file"]').setInputFiles(file)
+  await again.locator('[data-testid="import-artwork-picture-3"]').click()
+  await expect(again.locator('[data-testid="import-picture-use"]')).toHaveValue('trace')
+  await again.locator('.dialog-footer .btn-primary').click()
+  await expect(again).not.toBeVisible()
+  expect((await getProject(app.page)).features).toHaveLength(4)
 })

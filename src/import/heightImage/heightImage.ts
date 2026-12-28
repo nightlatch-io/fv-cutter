@@ -149,6 +149,19 @@ async function decodeWithBrowser(bytes: Uint8Array): Promise<HeightImage> {
   }
 }
 
+/** Pixels that are already decoded: red, green, blue and opacity, from the top left. */
+export function heightImageFromPixels({ width, height, rgba }: { width: number; height: number; rgba: Uint8ClampedArray }): HeightImage {
+  assertSize(width, height)
+  const sampler = createSampler(width, height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4
+      sampler.add(x, y, rgba[at] / 255, rgba[at + 1] / 255, rgba[at + 2] / 255, rgba[at + 3] / 255)
+    }
+  }
+  return sampler.finish(8)
+}
+
 export async function readHeightImage(buffer: ArrayBuffer): Promise<HeightImage> {
   const bytes = new Uint8Array(buffer)
   if (isTiff(bytes)) {
@@ -169,8 +182,12 @@ export async function readHeightImage(buffer: ArrayBuffer): Promise<HeightImage>
 
 /** The picture as something the browser can show: the file itself, or a redrawn copy of a TIFF. */
 export async function heightImagePreview(image: HeightImage, bytes: ArrayBuffer): Promise<Blob> {
-  const { cols, rows, rgb, alpha } = image
-  if (!isTiff(new Uint8Array(bytes)) || !rgb) return new Blob([bytes])
+  return isTiff(new Uint8Array(bytes)) && image.rgb ? heightImagePng(image) : new Blob([bytes])
+}
+
+/** The samples as a PNG file. */
+export async function heightImagePng({ cols, rows, rgb, alpha }: HeightImage): Promise<Blob> {
+  if (!rgb) throw new HeightImageError({ code: 'unreadable' })
   const canvas = document.createElement('canvas')
   canvas.width = cols
   canvas.height = rows

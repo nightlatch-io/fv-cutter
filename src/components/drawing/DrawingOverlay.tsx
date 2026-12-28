@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { ReactNode } from 'react'
+import type { PointerEventHandler, ReactNode } from 'react'
 import type { Point } from '../../types/project'
 import { worldToCanvas } from '../canvas/viewTransform'
 import type { CanvasFrame } from './canvasFrame'
@@ -52,5 +52,28 @@ export function DragDot({ frame, point, label, square = false, onDrag }: {
         ? <rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} className="drawing-overlay__mark" />
         : <circle cx={cx} cy={cy} r={r} className="drawing-overlay__mark" />}
     </g>
+  )
+}
+
+/** Takes the pointer over the whole drawing, for tools that draw or click anywhere. The wheel still zooms. */
+export function PointerSurface({ frame, label, ...handlers }: {
+  frame: CanvasFrame
+  label: string
+  onPointerDown?: PointerEventHandler
+  onPointerMove?: PointerEventHandler
+  onPointerUp?: PointerEventHandler
+  onPointerCancel?: PointerEventHandler
+  onPointerLeave?: PointerEventHandler
+}) {
+  return (
+    <rect
+      className="drawing-overlay__surface"
+      data-testid="drawing-surface"
+      aria-label={label}
+      width={frame.size.width}
+      height={frame.size.height}
+      onWheel={(event) => frame.passWheel(event.nativeEvent)}
+      {...handlers}
+    />
   )
 }

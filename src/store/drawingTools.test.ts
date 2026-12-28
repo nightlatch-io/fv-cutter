@@ -23,9 +23,10 @@ import { defaultDesignSvgExportOptions } from '../engine/designPrint/types'
 import { mergeCamjFolders } from '../import/camj'
 import { countForSpacing, planFeatureDistribution } from '../sketch/featureDistribution'
 import { checkOutlines, repairOutlines } from '../sketch/outlineCheck'
-import { newProject, polygonProfile, rectProfile, type Project } from '../types/project'
+import { getProfileBounds, newProject, polygonProfile, rectProfile, type Project } from '../types/project'
 import { convertProjectUnits } from '../utils/units'
-import { activateLayer, addGuideline, addLayer, moveGuideline, moveToLayer, removeLayer, updateLayer } from './helpers/drawingLayers'
+import { alignShapes, clipShapes, copyShapes, insertShapes, type NewShape } from './helpers/drawnShapes'
+import { activateLayer, addGuideline, addLayer, changeGuideline, moveGuideline, moveToLayer, removeLayer, updateLayer } from './helpers/drawingLayers'
 import { applyOutlineRepair, reshapeFeatures } from './helpers/outlineEdits'
 import { resolvedProjectFeatures } from './helpers/resolveFeatures'
 import { normalizeProject, useProjectStore } from './projectStore'
@@ -172,6 +173,64 @@ for (const [units, thickness] of [['mm', 18], ['mm', 40], ['inch', 1.5]] as cons
   store().placePendingAddAt({ x: 3, y: 3 })
   store().cancelPendingAdd()
   assert.deepEqual(project().features.map(({ z_top }) => z_top), [thickness, thickness], `${thickness} ${units}: from the surface down`)
+}
+
+// ── New shapes, cuts and alignment ─────────────────────────
+{
+  store().createNewProject()
+  const lines = Array.from({ length: 5 }, (_, i): NewShape => ({ profile: { start: { x: 0, y: i }, segments: [{ type: 'line', to: { x: 10, y: i } }], closed: false }, name: `Row ${i}` }))
+  const added = insertShapes(project(), lines, 'Rows')
+  assert.equal(added.ids.length, 5)
+  assert.ok(added.project.features.every((feature) => feature.folderId === added.project.featureFolders[0].id), 'many shapes share a folder')
+  assert.ok(resolvedProjectFeatures(added.project).every((feature) => feature.operation === 'line'))
+
+  store().addRectFeature('Plate', 0, 0, 100, 60, 5)
+  store().addRectFeature('Square', 10, 10, 20, 20, 5)
+  store().addRectFeature('Cutter', 20, 0, 30, 60, 5)
+  const [plate, square, cutter] = project().features.map(({ id }) => id)
+  const inside = clipShapes(project(), [square, cutter], cutter, 'inside', 1)
+  const boxOf = (from: Project, id: string) => getProfileBounds(resolvedProjectFeatures(from).find((feature) => feature.id === id)!.sketch.profile)
+  assert.equal(boxOf(inside.project, square).minX, 20, 'the part inside the cutting shape is kept')
+  const outside = clipShapes(project(), [square, cutter], cutter, 'outside', 1)
+  assert.equal(boxOf(outside.project, square).maxX, 20)
+  assert.deepEqual(boxOf(outside.project, cutter), boxOf(project(), cutter), 'the cutting shape stays')
+  const gone = clipShapes(project(), [square, plate], square, 'outside', 1)
+  assert.equal(gone.project.features.length, 4, 'an opening is a row of its own')
+  assert.equal(resolvedProjectFeatures(gone.project)[1].operation, 'subtract', 'that takes material away')
+
+  const material = getProfileBounds(project().stock.profile)
+  const right = alignShapes(project(), [square, cutter], ['right'], 'material', true)
+  assert.equal(boxOf(right, cutter).maxX, material.maxX, 'moved to the edge of the material')
+  assert.equal(boxOf(right, cutter).minX - boxOf(right, square).minX, 10, 'as one')
+  const last = alignShapes(project(), [square, cutter], ['center', 'middle'], 'last', false)
+  assert.deepEqual([boxOf(last, square).minX, boxOf(last, square).minY], [25, 20], 'centered on the shape selected last')
+  assert.deepEqual(boxOf(last, cutter), boxOf(project(), cutter))
+
+  const copied = copyShapes(project(), [square])
+  assert.equal(copied.project.features.length, 4)
+  assert.deepEqual(boxOf(copied.project, copied.ids[0]), boxOf(project(), square))
+
+  // A bow tie comes apart into two shapes, and its cuts follow both.
+  store().createNewProject()
+  store().addPolygonFeature('Bow', [{ x: 0, y: 0 }, { x: 20, y: 20 }, { x: 20, y: 0 }, { x: 0, y: 20 }], 5)
+  const [bow] = project().features
+  const checked = [{ id: bow.id, profile: resolvedProjectFeatures(project())[0].sketch.profile, editable: true, role: 'add' }]
+  const mended = applyOutlineRepair(project(), repairOutlines(checked, checkOutlines(checked, settings), settings))
+  assert.equal(mended.features.length, 2)
+  assert.ok(resolvedProjectFeatures(mended).every((feature) => feature.operation === 'add' && feature.sketch.profile.closed))
+}
+
+// ── Leaning guidelines ─────────────────────────────────────
+{
+  store().createNewProject()
+  edit((current) => addGuideline(current, 'y', 50))
+  edit((current) => changeGuideline(current, current.guidelines![0].id, { tilt: 45, across: 50, locked: true }))
+  const snapped = resolveSketchSnap({
+    rawPoint: { x: 60.5, y: 40 }, vt: { scale: 10, offsetX: 0, offsetY: 0 }, snapSettings: { enabled: true, modes: ['center'], pixelRadius: 12 }, project: project(), referencePoint: null,
+  })
+  assert.ok(Math.abs(snapped.point.x + snapped.point.y - 100) < 1e-9, 'a guideline at 45 degrees rises to the right and is snapped to')
+  const loaded = normalizeProject(JSON.parse(JSON.stringify(project())))
+  assert.deepEqual(loaded.guidelines, project().guidelines, 'tilt and lock are saved')
 }
 
 console.log('drawingTools: OK')

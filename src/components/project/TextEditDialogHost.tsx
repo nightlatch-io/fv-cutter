@@ -66,6 +66,7 @@ export function TextEditDialogHost() {
             size: config.size,
             ...(config.stencil ? { stencil: config.stencil } : {}),
             ...textBlockFields(config),
+            ...(text.reshape ? { reshape: text.reshape } : {}),
           },
           operation: config.operation,
         })

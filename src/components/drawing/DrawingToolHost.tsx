@@ -19,24 +19,42 @@ import { useProjectStore } from '../../store/projectStore'
 import type { SketchViewState } from '../canvas/viewTransform'
 import { useCanvasWorkflowPanel } from '../canvas/useCanvasWorkflowPanel'
 import { useCanvasFrame } from './canvasFrame'
+import { AlignPanel } from './AlignPanel'
+import { BoundaryPanel } from './BoundaryPanel'
 import { CheckPanel } from './CheckPanel'
+import { ClipPanel } from './ClipPanel'
+import { CornersPanel } from './CornersPanel'
 import { DistortPanel } from './DistortPanel'
 import { useDrawingToolStore, type DrawingTool } from './drawingToolStore'
+import { FindPanel } from './FindPanel'
+import { FreehandPanel } from './FreehandPanel'
 import { GuidelineLayer, GuidelinesPanel } from './GuidelinesPanel'
 import { LayersPanel } from './LayersPanel'
 import type { DrawingPanelProps } from './panelTypes'
 import { SmoothPanel } from './SmoothPanel'
+import { TexturePanel } from './TexturePanel'
+import { TrimPanel } from './TrimPanel'
 
 const PANELS: Record<DrawingTool, (props: DrawingPanelProps) => React.ReactNode> = {
-  layers: LayersPanel,
-  guides: GuidelinesPanel,
-  distort: DistortPanel,
+  freehand: FreehandPanel,
+  trim: TrimPanel,
+  clip: ClipPanel,
+  corners: CornersPanel,
+  boundary: BoundaryPanel,
   smooth: SmoothPanel,
+  distort: DistortPanel,
+  texture: TexturePanel,
+  align: AlignPanel,
+  find: FindPanel,
   check: CheckPanel,
+  guides: GuidelinesPanel,
+  layers: LayersPanel,
 }
 
-/** These hold a pending change to the shapes, so Esc drops it. */
-const MODAL_TOOLS: ReadonlySet<DrawingTool> = new Set(['distort', 'smooth'])
+/** These work on the shapes they were opened with, or take the pointer: Esc closes them. */
+const MODAL_TOOLS: ReadonlySet<DrawingTool> = new Set(['freehand', 'trim', 'clip', 'corners', 'boundary', 'smooth', 'distort', 'texture', 'align'])
+/** Of those, the ones that outlive the shapes that were selected. */
+const POINTER_TOOLS: ReadonlySet<DrawingTool> = new Set(['freehand', 'trim'])
 
 /** The guidelines on the canvas, and the open drawing tool's panel with its marks. */
 export function DrawingToolHost({ containerRef, canvasRef, viewState, clearTransientCanvasState }: {
@@ -63,7 +81,7 @@ export function DrawingToolHost({ containerRef, canvasRef, viewState, clearTrans
   const stale = open !== null && (
     open.projectKey !== projectKey
     // Undo, or a delete, can take the shapes away under an open tool.
-    || (modal && open.sourceIds.some((id) => !project.features.some((feature) => feature.id === id)))
+    || (modal && !POINTER_TOOLS.has(open.tool) && open.sourceIds.some((id) => !project.features.some((feature) => feature.id === id)))
   )
   useEffect(() => {
     if (stale) closeTool()

@@ -56,7 +56,8 @@
 
 import { curveChordError } from './curveChordEvidence'
 import ClipperLib from 'clipper-lib'
-import type { Operation, OperationKind, Point } from '../../types/project'
+import type { Operation, OperationKind, Point, SetLead } from '../../types/project'
+import { setLeadIsClear, setLeadOf, setLeadPath } from './setLead'
 import { usesTangentLinks } from './pocketPatterns'
 import {
   buildClearanceCheck,
@@ -161,6 +162,8 @@ export interface XyLeadOptions {
    * wall on its way past the one it is joining.
    */
   isClearOfWalls: (x: number, y: number) => boolean
+  /** The lead the user sized themselves; the radius ladder is then not used. */
+  setLead?: SetLead
 }
 
 export interface XyLeadPlan {
@@ -236,11 +239,13 @@ export function xyLeadOptions(
   toolDiameter: number,
   domainRegions: TangentLinkDomainRegion[],
 ): XyLeadOptions | undefined {
-  if (operation.xyLeadStrategy !== 'arc') return undefined
+  const setLead = setLeadOf(operation)
+  if (operation.xyLeadStrategy !== 'arc' && !setLead) return undefined
   if (!supportsXyLead(operation)) return undefined
   if (!(toolDiameter > 0) || domainRegions.length === 0) return undefined
   return {
     toolDiameter,
+    ...(setLead ? { setLead } : {}),
     maxLength: toolDiameter * 2.5,
     arcStepRadians: DEFAULT_FLATTEN_ARC_STEP,
     cutFeed: operation.feed,
@@ -457,7 +462,7 @@ export function warnXyLeadDeclined(
   hasRegionMask: boolean,
   onWarning: (warning: ToolpathWarning) => void,
 ): boolean {
-  if (operation.xyLeadStrategy !== 'arc') return true
+  if (operation.xyLeadStrategy !== 'arc' && !setLeadOf(operation)) return true
   if (!carries) {
     onWarning({ code: 'xyLeadUnsupported' })
     return true
@@ -506,6 +511,7 @@ export function emitXyLeadOut(
     || Math.abs(contour[0].y - from.y) > LEAD_EPSILON) {
     return from
   }
+  if (context.options.setLead) return emitSetLeadOut(moves, from, contour, true, z, context, context.options.setLead)
   const plan = planXyLeadOut(contour, context.options)
   if (plan === null) {
     context.onWarning({ code: 'xyLeadNoViablePath' })
@@ -544,6 +550,7 @@ export function emitOpenWallLeadOut(
   context: XyLeadContext | undefined,
 ): ToolpathPoint | null {
   if (!context || !context.exitArc || from === null || segment.length < 2) return from
+  if (context.options.setLead) return emitSetLeadOut(moves, from, segment, false, z, context, context.options.setLead)
   const options = context.options
   const end = segment[segment.length - 1]
   const previous = segment[segment.length - 2]
@@ -583,7 +590,11 @@ export function planWallLeadIn(
   from: Point | null = null,
 ): XyLeadPlan | null {
   if (!context || !isFullEntry) return null
-  const plan = planXyLeadIn(contour, context.options, from)
+  const { setLead } = context.options
+  if (setLead && !setLead.in) return null
+  const plan = setLead
+    ? planSetLeadIn(contourArrivals(contour, context.options, null), contour, context.options, setLead)
+    : planXyLeadIn(contour, context.options, from)
   if (plan === null) context.onWarning({ code: 'xyLeadNoViablePath' })
   return plan
 }
@@ -608,6 +619,12 @@ export function planOpenWallLeadIn(
   if (!(length > LEAD_EPSILON)) return null
   const tangent = { x: dx / length, y: dy / length }
   const reversed = { x: -tangent.x, y: -tangent.y }
+  if (options.setLead) {
+    if (!options.setLead.in) return null
+    const plan = planSetLeadIn([{ point: start, tangent }], null, options, options.setLead)
+    if (plan === null) context.onWarning({ code: 'xyLeadNoViablePath' })
+    return plan
+  }
 
   for (const arc of leadArcs(options)) {
     const chordBudget = domainChordBudget(arc.radius, options.arcStepRadians) * LEAD_SAMPLE_REFINEMENT
@@ -884,6 +901,57 @@ export function planXyLeadOut(contour: Point[], options: XyLeadOptions): XyLeadP
     }
   }
   return null
+}
+
+/** The first arrival a lead of the asked size fits at. A closed contour is re-seamed there. */
+function planSetLeadIn(
+  arrivals: readonly (Pick<LeadArrival, 'point' | 'tangent'> & Partial<LeadArrival>)[],
+  contour: Point[] | null,
+  options: XyLeadOptions,
+  lead: SetLead,
+): XyLeadPlan | null {
+  for (const arrival of arrivals) {
+    const back = { x: -arrival.tangent.x, y: -arrival.tangent.y }
+    for (const side of orderedSides(arrival.point, arrival.tangent, options)) {
+      // Walked backwards the free side is on the other hand.
+      const points = setLeadPath(arrival.point, back, -side, lead, options.arcStepRadians)
+      if (!setLeadIsClear(points, options.toolDiameter, options.isInsideDomain)) continue
+      points.reverse()
+      return { points, staging: points[0], seam: contour ? arrivalSeam(contour, arrival as LeadArrival) : null }
+    }
+  }
+  return null
+}
+
+/** Run past the start point by the overcut (closed cuts only), then leave as asked. */
+function emitSetLeadOut(
+  moves: ToolpathMove[],
+  from: ToolpathPoint,
+  path: Point[],
+  closed: boolean,
+  z: number,
+  context: XyLeadContext,
+  lead: SetLead,
+): ToolpathPoint {
+  const { options } = context
+  let position = from
+  const departure = closed
+    ? contourDeparture(path, lead.overcut)
+    : contourDeparture([path[path.length - 1], path[path.length - 2]], 0)
+  if (departure === null) return from
+  for (const point of departure.overlap.slice(1)) {
+    const to = { x: point.x, y: point.y, z }
+    moves.push({ kind: 'cut', from: position, to })
+    position = to
+  }
+  if (!lead.out) return position
+  for (const side of orderedSides(departure.point, departure.tangent, options)) {
+    const points = setLeadPath(departure.point, departure.tangent, side, lead, options.arcStepRadians)
+    if (!setLeadIsClear(points, options.toolDiameter, options.isInsideDomain)) continue
+    return emitXyLead(moves, position, { points, staging: points[points.length - 1], seam: null }, z, options, 'lead_out')
+  }
+  context.onWarning({ code: 'xyLeadNoViablePath' })
+  return position
 }
 
 /** One lead arc as a degenerate `TangentLeadShape`: no straight, no second arc. */

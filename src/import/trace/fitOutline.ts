@@ -149,10 +149,14 @@ function refine(curve: Cubic, p: Point, t: number): number {
 
 function isStraight(points: Point[], first: number, last: number, tolerance: number): boolean {
   const a = points[first]
+  const length = distance(points[last], a)
+  // A loop back to its own corner has no direction, and is anything but straight.
+  if (length === 0) return false
   const direction = unit(sub(points[last], a))
   for (let i = first + 1; i < last; i += 1) {
     const v = sub(points[i], a)
-    if (Math.abs(v.x * direction.y - v.y * direction.x) > tolerance) return false
+    const forward = dot(v, direction)
+    if (Math.abs(v.x * direction.y - v.y * direction.x) > tolerance || forward < -tolerance || forward > length + tolerance) return false
   }
   return true
 }

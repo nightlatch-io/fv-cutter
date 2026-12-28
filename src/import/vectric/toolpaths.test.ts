@@ -257,6 +257,45 @@ test('a pocket with a tapered tool keeps its stepover distance', () => {
   assert.ok(Math.abs(operation.stepover * 0.25 - 0.02) < 1e-4)
 })
 
+test('allowances below zero cut past the line', () => {
+  const { plan, project } = convert([square('hole', 2, 2, 4), square('part', 7, 7, 2)], [
+    toolpath('Slot', 'Pocket', { _pkpdCutDepth: 0.25, _pkpdAllowance: -0.05, _mctddNumPasses: 1 }, ['hole']),
+    toolpath('Tongue', 'Profile Outside', { _ppdCutDepth: 0.5, _ppdAllowance: -0.02, _mctddNumPasses: 1 }, ['part']),
+  ])
+  assert.ok(!codes(plan).includes('toolpath-settings-omitted'))
+  assert.deepEqual(project.operations.map(({ stockToLeaveRadial }) => stockToLeaveRadial), [-0.05, -0.02])
+})
+
+test('leads are set only when Aspire cuts them', () => {
+  // Checked against the saved moves: a lead-out box ticked under a cleared lead box cuts nothing.
+  const lead = { _mcldLeadType: 0, _mcldLeadLength: 0.5, _mcldLinearAngle: 45, _mcldCircularRadius: 2, _mcldOvercutDistance: 0.1 }
+  const { plan, project } = convert([square('a', 2, 2, 3), square('b', 6, 6, 3)], [
+    toolpath('With', 'Profile Outside', { _ppdCutDepth: 0.5, _mctddNumPasses: 1, ...lead, _mcldDoRamping: true, _mcldDoLeadOut: false }, ['a']),
+    toolpath('Without', 'Profile Outside', { _ppdCutDepth: 0.5, _mctddNumPasses: 1, ...lead, _mcldDoRamping: false, _mcldDoLeadOut: true }, ['b']),
+  ])
+  assert.ok(!codes(plan).includes('toolpath-settings-omitted'))
+  assert.deepEqual(project.operations[0].setLead, { shape: 'line', in: true, out: false, length: 0.5, angle: 45, radius: 2, overcut: 0.1 })
+  assert.equal(project.operations[0].xyLeadStrategy, 'set')
+  assert.equal(project.operations[1].setLead, undefined)
+  const { result } = computeOperationToolpath(project, project.operations[0])!
+  assert.equal(result.moves.filter(({ kind }) => kind === 'lead_in').length, 1)
+})
+
+test('a pocket cut with two tools clears with the first and finishes with the second', () => {
+  const settings = { _mtpkpdCutDepth: 0.25, _mtpkpdStartDepth: 0, _mctddNumPasses: 1 }
+  const { plan, project } = convert([square('a', 2, 2, 4)], [
+    toolpath('Flat', 'AreaClearToolpath', { ...settings, ToolpathIndex: 0 }, ['a'], { ...END_MILL, diameter: 0.5 }),
+    toolpath('Flat', 'Pocket', { ...settings, ToolpathIndex: 1 }, ['a'], { ...END_MILL, diameter: 0.125 }),
+  ])
+  assert.ok(!codes(plan).some((code) => code === 'toolpath-settings-omitted' || code === 'toolpath-unsupported'))
+  const [first, second] = project.operations
+  assert.equal(second.chainLink?.rootId, first.id)
+  assert.equal(second.chainLink?.role, 'rest')
+  const length = (index: number) => computeOperationToolpath(project, project.operations[index])!.result.moves
+    .filter(({ kind }) => kind === 'cut').reduce((sum, { from, to }) => sum + Math.hypot(to.x - from.x, to.y - from.y), 0)
+  assert.ok(length(1) > 0 && length(1) < length(0), 'the small tool only cuts the corners')
+})
+
 test('nested pocket shapes keep their islands', () => {
   // Island first and a cut-out last: neither order may change what is left standing.
   const { plan, project } = convert([square('island', 4, 4, 2), square('outer', 1, 1, 8), square('board', 0.5, 0.5, 9)], [

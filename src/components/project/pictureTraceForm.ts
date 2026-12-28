@@ -20,13 +20,12 @@ import type { HeightImage } from '../../import/heightImage/heightImage'
 import { heightImageLength } from '../../import/heightImage/heightImage'
 import {
   MAX_TRACED_SHAPES,
-  bestCutoff,
   suggestTrace,
   type TraceResult,
   type TraceUse,
 } from '../../import/trace/traceImage'
 import type { PaletteColor } from '../../import/trace/traceColors'
-import { cropPicture, raiseContrast, type CropArea, type PictureTraceSettings, type TraceMode } from '../../import/trace/tracePicture'
+import { cropPicture, suggestCutoff, type CropArea, type PictureTraceSettings, type TraceMode } from '../../import/trace/tracePicture'
 import type { dialogsEn } from '../../i18n/locales/en/dialogs'
 import type { MessageParams } from '../../i18n/catalog'
 import { getStockBounds, type Point, type Stock } from '../../types/project'
@@ -38,6 +37,9 @@ export interface PictureTraceForm {
   /** Percent, 1 to 99. */
   threshold: number
   smoothing: number
+  corners: number
+  /** Lines drawn in blurred or faint strokes. */
+  soft: boolean
   invert: boolean
   smallest: string
   width: string
@@ -47,11 +49,12 @@ export interface PictureTraceForm {
   colors: number | null
   /** Null leaves out only the background. */
   skipped: readonly string[] | null
+  joined: Readonly<Record<string, string>>
 }
 
 export const EMPTY_PICTURE_TRACE_FORM: PictureTraceForm = {
-  mode: 'shapes', use: 'carve', threshold: 50, smoothing: 2, invert: false, smallest: '0', width: '',
-  contrast: 0, crop: null, colors: null, skipped: null,
+  mode: 'shapes', use: 'carve', threshold: 50, smoothing: 2, corners: 5, soft: false, invert: false, smallest: '0', width: '',
+  contrast: 0, crop: null, colors: null, skipped: null, joined: {},
 }
 
 const percent = (threshold: number): number => Math.min(99, Math.max(1, Math.round(threshold * 100)))
@@ -95,18 +98,26 @@ export function changeCrop(image: HeightImage, form: PictureTraceForm, area: Cro
     width: area.width * shown.width,
     height: area.height * shown.height,
   }
-  return { ...form, crop, skipped: null, width: fittingWidth(cropPicture(image, crop), stock, units) }
+  return { ...form, crop, skipped: null, joined: {}, width: fittingWidth(cropPicture(image, crop), stock, units) }
 }
 
 /** Contrast changes every level, so the cutoff is looked for again. */
 export function changeContrast(image: HeightImage, form: PictureTraceForm, contrast: number): PictureTraceForm {
-  const clear = raiseContrast(cropPicture(image, form.crop), contrast, form.invert)
-  return { ...form, contrast, threshold: percent(bestCutoff(clear, form.invert)) }
+  return findCutoff(image, { ...form, contrast })
+}
+
+export function changeSoft(image: HeightImage, form: PictureTraceForm, soft: boolean): PictureTraceForm {
+  return findCutoff(image, { ...form, soft })
+}
+
+function findCutoff(image: HeightImage, form: PictureTraceForm): PictureTraceForm {
+  const { mode, crop, contrast, invert } = form
+  return { ...form, threshold: percent(suggestCutoff(image, { crop, contrast, invert, soft: mode === 'centerlines' && form.soft })) }
 }
 
 /** Another number of colors gives other colors, so a choice among the old ones ends. */
 export function changeColorCount(form: PictureTraceForm, colors: number): PictureTraceForm {
-  return { ...form, colors, skipped: null }
+  return { ...form, colors, skipped: null, joined: {} }
 }
 
 export function skippedColors(form: PictureTraceForm, palette: readonly PaletteColor[]): readonly string[] {
@@ -116,6 +127,16 @@ export function skippedColors(form: PictureTraceForm, palette: readonly PaletteC
 export function toggleColor(form: PictureTraceForm, palette: readonly PaletteColor[], color: string): PictureTraceForm {
   const skipped = skippedColors(form, palette)
   return { ...form, skipped: skipped.includes(color) ? skipped.filter((other) => other !== color) : [...skipped, color] }
+}
+
+/** Has a color traced as part of another one, or on its own again. Whatever had joined it moves along. */
+export function joinColor(form: PictureTraceForm, color: string, into: string | null): PictureTraceForm {
+  const joined = Object.fromEntries(Object.entries(form.joined).filter(([from]) => from !== color))
+  if (into !== null) {
+    for (const from of Object.keys(joined)) if (joined[from] === color) joined[from] = into
+    joined[color] = into
+  }
+  return { ...form, joined }
 }
 
 /** The other side of the same boundary: what was unmarked becomes marked. */
@@ -131,6 +152,9 @@ export function parsePictureTraceForm(form: PictureTraceForm): PictureTraceSetti
     crop: form.crop,
     colors: form.colors,
     skipped: form.skipped,
+    joined: form.joined,
+    corners: form.corners,
+    soft: form.soft,
     threshold: form.threshold / 100,
     invert: form.invert,
     smoothing: form.smoothing,

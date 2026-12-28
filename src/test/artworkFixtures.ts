@@ -64,3 +64,25 @@ export function lockedPdf(): Uint8Array {
 export function epsFile(program: string): Uint8Array {
   return new TextEncoder().encode(`%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 100 100 244 172\n%%EndComments\n${program}\nshowpage\n%%EOF\n`)
 }
+
+/** A page with a color picture, red above blue, a mask with ink in its upper half, and the same as a black and white picture. */
+export async function picturePdf(): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create()
+  const page = pdf.addPage([200, 100])
+  const { context } = pdf
+  const color = Uint8Array.from({ length: 20 * 10 * 3 }, (_, i) => (i % 3 === (i < 20 * 5 * 3 ? 0 : 2) ? 255 : 0))
+  const bits = Uint8Array.from({ length: 16 * 2 }, (_, i) => (i < 16 ? 0 : 255))
+  const picture = { Type: 'XObject', Subtype: 'Image' }
+  const add = (data: Uint8Array, dict: Record<string, string | number | boolean>) => context.register(context.stream(data, { ...picture, ...dict }))
+  page.node.set(PDFName.of('Resources'), context.obj({
+    XObject: {
+      A: add(color, { Width: 20, Height: 10, BitsPerComponent: 8, ColorSpace: 'DeviceRGB' }),
+      B: add(bits, { Width: 16, Height: 16, BitsPerComponent: 1, ImageMask: true }),
+      C: add(bits, { Width: 16, Height: 16, BitsPerComponent: 1, ColorSpace: 'DeviceGray' }),
+    },
+  }))
+  page.node.set(PDFName.of('Contents'), context.register(context.stream([
+    'q 40 0 0 20 10 50 cm /A Do Q', 'q 0 g 30 0 0 30 60 50 cm /B Do Q', 'q 30 0 0 30 100 50 cm /C Do Q',
+  ].join('\n'))))
+  return pdf.save()
+}

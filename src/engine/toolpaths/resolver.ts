@@ -37,6 +37,7 @@ import {
   toClipperPath,
 } from './geometry'
 import { appendAll } from './appendAll'
+import { growClearedArea, radialOvercut } from './cutAllowance'
 
 interface FeatureWithSpan {
   feature: SketchFeature
@@ -1088,7 +1089,7 @@ export function resolvePocketRegions(authoritativeProject: Project, operation: O
       drafts.push({
         topZ,
         bottomZ,
-        subject: bite,
+        subject: growClearedArea(bite, operation, project.meta.units),
         targetFeatureIds: [feature.id],
         islandFeatureIds: [],
       })
@@ -1103,7 +1104,10 @@ export function resolvePocketRegions(authoritativeProject: Project, operation: O
     mainDrafts.push({
       topZ,
       bottomZ,
-      subject: resolvedPaths,
+      // A tab keeps its full width when the walls are overcut.
+      subject: radialOvercut(operation) > 0 && activeTabIslands.length > 0
+        ? differencePaths(growClearedArea(resolvedPaths, operation, project.meta.units), activeTabIslands.map((tab) => tab.path))
+        : growClearedArea(resolvedPaths, operation, project.meta.units),
       targetFeatureIds: [
         ...activeTargets.map(({ feature }) => feature.id),
         ...activeFoldedSubtracts.map(({ feature }) => feature.id),
@@ -1298,7 +1302,7 @@ export function resolveInsideEdgeRegions(authoritativeProject: Project, operatio
       continue
     }
 
-    const polyTree = executeClip(resolvedPaths, [], ClipperLib.ClipType.ctUnion)
+    const polyTree = executeClip(growClearedArea(resolvedPaths, operation, project.meta.units), [], ClipperLib.ClipType.ctUnion)
 
     const bandTargetFeatureIds = [
       ...activeTargets.map(({ feature }) => feature.id),

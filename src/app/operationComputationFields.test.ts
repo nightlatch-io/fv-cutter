@@ -139,6 +139,7 @@ const OPERATION_FIELDS: Record<keyof Required<Operation>, FieldProbe> = {
   entryRampAngle: { role: 'computation', change: { entryRampAngle: 5 } },
   entryHelixDiameterPercent: { role: 'computation', change: { entryHelixDiameterPercent: 80 } },
   xyLeadStrategy: { role: 'computation', change: { xyLeadStrategy: 'arc' } },
+  setLead: { role: 'computation', change: { setLead: { shape: 'line', in: true, out: true, length: 5, angle: 45, radius: 5, overcut: 0 } } },
   pocketSlotFeedPercent: { role: 'computation', change: { pocketSlotFeedPercent: 55 } },
   pocketFeedReduction: { role: 'computation', change: { pocketFeedReduction: 'engagement' } },
   roundOutsideCorners: { role: 'computation', change: { roundOutsideCorners: true } },

@@ -147,4 +147,27 @@ for (const antialias of [true, false]) {
   assert(reason(dots) === 'too-many', 'more shapes than a design has')
 }
 
+// ── A drop has one corner and still comes in whole ──────────────────────
+{
+  const drop = (x: number, y: number): boolean => Math.hypot(x - 50, y - 60) < 25
+    || (y < 60 && y > 10 && Math.abs(x - 50) < ((y - 10) / 50) * 25 * 0.98)
+  const result = traceImage(picture(100, 100, drop), { threshold: 0.5, invert: false, smoothing: 2, smallest: 0, width: 100 })
+  assert(result.ok && result.outlines.length === 1, 'one shape')
+  const { minY, maxY, minX, maxX } = getProfileBounds(result.outlines[0].profile)
+  near(maxY - minY, 74, 4, 'as tall as drawn')
+  near(maxX - minX, 50, 2, 'and as wide')
+}
+
+// ── Corners can be kept or rounded ──────────────────────────────────────
+{
+  const square = (x: number, y: number): boolean => Math.max(Math.abs(x - 50), Math.abs(y - 50)) < 30
+  const segments = (corners?: number): number => {
+    const result = traceImage(picture(100, 100, square), { threshold: 0.5, invert: false, smoothing: 2, corners, smallest: 0, width: 100 })
+    assert(result.ok, 'traced')
+    return result.outlines[0].profile.segments.length
+  }
+  assert(segments() === 4 && segments(10) === 4, `four sharp corners, got ${segments()}`)
+  assert(segments(0) > 4, 'rounded ones')
+}
+
 console.log('traceImage tests passed')

@@ -28,11 +28,19 @@ interface DrawingMenuEntry {
 }
 
 export const DRAWING_MENU: readonly DrawingMenuEntry[] = [
-  { tool: 'layers', icon: 'layers', labelKey: 'drawing.layers.title', needsShapes: false },
-  { tool: 'guides', icon: 'guidelines', labelKey: 'drawing.guides.title', needsShapes: false },
-  { tool: 'distort', icon: 'distort', labelKey: 'drawing.distort.title', needsShapes: true },
+  { tool: 'freehand', icon: 'freehand', labelKey: 'drawing.freehand.title', needsShapes: false },
+  { tool: 'trim', icon: 'scissors', labelKey: 'drawing.trim.title', needsShapes: false },
+  { tool: 'clip', icon: 'clip-outline', labelKey: 'drawing.clip.title', needsShapes: true },
+  { tool: 'corners', icon: 'corners', labelKey: 'drawing.corners.title', needsShapes: true },
+  { tool: 'boundary', icon: 'boundary', labelKey: 'drawing.boundary.title', needsShapes: true },
   { tool: 'smooth', icon: 'smooth', labelKey: 'drawing.smooth.title', needsShapes: true },
+  { tool: 'distort', icon: 'distort', labelKey: 'drawing.distort.title', needsShapes: true },
+  { tool: 'texture', icon: 'line-texture', labelKey: 'drawing.texture.title', needsShapes: true },
+  { tool: 'align', icon: 'align-to', labelKey: 'drawing.align.title', needsShapes: true },
+  { tool: 'find', icon: 'find-shapes', labelKey: 'drawing.find.title', needsShapes: false },
   { tool: 'check', icon: 'check-outline', labelKey: 'drawing.check.title', needsShapes: false },
+  { tool: 'guides', icon: 'guidelines', labelKey: 'drawing.guides.title', needsShapes: false },
+  { tool: 'layers', icon: 'layers', labelKey: 'drawing.layers.title', needsShapes: false },
 ]
 
 /** Whether the selection holds an outline that distort and smooth can change. */

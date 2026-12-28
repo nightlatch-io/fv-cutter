@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { useDrawingToolStore } from '../components/drawing/drawingToolStore'
 import type { RefObject } from 'react'
 import type { SketchCanvasHandle } from '../components/canvas/SketchCanvas'
 import type { PendingAddTool } from '../store/types'
@@ -55,6 +56,8 @@ export function useEmptyStateEngagement({
   // the overlay back up.
   const [emptyStateEngaged, setEmptyStateEngaged] = useState(false)
 
+  const drawingToolOpen = useDrawingToolStore((state) => state.open !== null)
+
   // Keyed to the boot document: a project the user created or opened must land
   // on the sketch view unobstructed, never behind the card (issue #769).
   const [bootProjectKey] = useState(projectKey)
@@ -84,15 +87,15 @@ export function useEmptyStateEngagement({
     })
   }
 
-  // Latch engagement once the project has any feature or a draw is in progress
-  // (covers toolbar draws too), so the overlay doesn't reappear after a cancel
+  // Latch engagement once the project has any feature, a draw is in progress or a
+  // drawing tool is open (covers toolbar draws too), so the overlay doesn't reappear after a cancel
   // or after deleting the last feature.
   useEffect(() => {
-    if (featureCount > 0 || pendingAdd) {
+    if (featureCount > 0 || pendingAdd || drawingToolOpen) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setEmptyStateEngaged(true)
     }
-  }, [featureCount, pendingAdd])
+  }, [featureCount, pendingAdd, drawingToolOpen])
 
   return {
     emptyStateEngaged: emptyStateEngaged || projectKey !== bootProjectKey,

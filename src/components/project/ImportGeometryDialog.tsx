@@ -44,11 +44,12 @@ import type { Units } from '../../utils/units'
 import { useImportGeometryAnalysis } from './useImportGeometryAnalysis'
 import { ImportGeometryModeSection } from './ImportGeometryModeSection'
 import { HeightImageError } from '../../import/heightImage/errors'
-import { heightImagePreview, readHeightImage, type HeightImage } from '../../import/heightImage/heightImage'
+import { heightImageFromPixels, heightImagePng, heightImagePreview, readHeightImage, type HeightImage } from '../../import/heightImage/heightImage'
 import { MAX_SAVED_PICTURE_BYTES } from '../../import/heightImage/savedHeightImage'
 import { HeightImageSection } from './HeightImageSection'
 import { EMPTY_HEIGHT_IMAGE_FORM, defaultHeightImageForm, heightImageErrorMessage, parseHeightImageForm } from './heightImageForm'
-import { ArtworkError, type Artwork } from '../../import/artwork/artwork'
+import { ArtworkError, type Artwork, type ArtworkPicture } from '../../import/artwork/artwork'
+import { pictureWidth, placeOnPage, tracePagePicture } from '../../import/artwork/pagePictures'
 import { readArtworkFile } from '../../import/artwork/artworkClient'
 import { ArtworkSection } from './ArtworkSection'
 import { artworkErrorMessage } from './artworkErrorMessage'
@@ -82,7 +83,7 @@ interface LoadedImportFile {
   /** Parsed container metadata and embedded PNG preview, for .3dClip files only. */
   clip3d?: Clip3dInspection
   /** Decoded samples, an object URL for the thumbnail and the file itself, for pictures only. */
-  heightImage?: { image: HeightImage; previewUrl: string; bytes: ArrayBuffer }
+  heightImage?: { image: HeightImage; previewUrl: string; bytes: ArrayBuffer; onPage?: ArtworkPicture }
   /** The page that was read and the file to read others from, for PDF, AI and EPS files only. */
   artwork?: { page: Artwork; file: File }
 }
@@ -190,6 +191,7 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
   const [geometryMode, setGeometryMode] = useState<ImportGeometryMode>('auto')
   const [stepTolerance, setStepTolerance] = useState(() => defaultStepTolerance(project.meta.units))
   const [heightImageForm, setHeightImageForm] = useState(EMPTY_HEIGHT_IMAGE_FORM)
+  const [tracePictures, setTracePictures] = useState(false)
   const [pictureUse, setPictureUse] = useState<'trace' | 'relief'>('trace')
   const [pictureTraceForm, setPictureTraceForm] = useState(EMPTY_PICTURE_TRACE_FORM)
   // The newest file choice: a picture is read asynchronously and must not replace a later one.
@@ -335,6 +337,8 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
         },
       })
       setSelectedLayers(new Set(layers.filter((layer) => layer.visible).map((layer) => layer.name)))
+      // A scan is nothing but its picture.
+      setTracePictures(artwork.paths.length === 0 && artwork.pictures.length > 0)
       setSourceUnits(project.meta.units)
       setDialogError(null)
     } catch (error) {
@@ -344,6 +348,33 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
       setDialogError(artworkErrorMessage(error instanceof ArtworkError ? error.code : 'unreadable', td))
     } finally {
       if (artworkAbortRef.current === controller) setReading(false)
+    }
+  }
+
+  /** One picture of a page, opened as if it were a file of its own but at the size it has there. */
+  async function openPagePicture(picture: ArtworkPicture): Promise<void> {
+    if (!loadedFile) return
+    const loadId = loadIdRef.current
+    try {
+      const image = heightImageFromPixels(picture)
+      const png = await heightImagePng(image)
+      const bytes = await png.arrayBuffer()
+      if (loadId !== loadIdRef.current) return
+      const { units } = project.meta
+      const width = String(Number(pictureWidth(picture, units).toFixed(units === 'inch' ? 3 : 2)))
+      setLoadedFile({
+        ...loadedFile,
+        sourceType: 'image',
+        artwork: undefined,
+        heightImage: { image, previewUrl: URL.createObjectURL(png), bytes, onPage: picture },
+        inspection: { ...loadedFile.inspection, layers: [] },
+      })
+      setHeightImageForm({ ...defaultHeightImageForm(image, project.stock, units), width })
+      setPictureTraceForm({ ...defaultPictureTraceForm(image, project.stock, units), width })
+      setPictureUse('trace')
+      setDialogError(null)
+    } catch {
+      setDialogError(td('dialogs.importGeometry.error.inspectFailed'))
     }
   }
 
@@ -552,7 +583,7 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
         }
         setLoadingProgress(100)
       } else if (tracing && loadedFile.heightImage) {
-        const { image } = loadedFile.heightImage
+        const { image, onPage } = loadedFile.heightImage
         const settings = parsePictureTraceForm(pictureTraceForm)
         const traced = tracePicture(image, settings)
         if (!traced.ok) {
@@ -561,10 +592,10 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
           return
         }
         const shapes = tracedShapes(
-          traced.outlines,
+          onPage ? placeOnPage(traced.outlines, onPage, image, settings, project.meta.units) : traced.outlines,
           settings.mode === 'centerlines' ? 'lines' : pictureTraceForm.use,
           stripFileExtension(loadedFile.fileName),
-          pictureTraceOffset(image, settings, project.stock),
+          onPage ? { x: 0, y: 0 } : pictureTraceOffset(image, settings, project.stock),
         )
         createdIds = importShapes({ fileName: loadedFile.fileName, sourceType: 'image', shapes, classified: shapes })
         if (createdIds.length === 0) {
@@ -604,7 +635,19 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
       } else {
         // SVG / DXF import — use pre-parsed shapes and classification
         setLoadingStage(td('dialogs.importGeometry.importingGeometry'))
-        if (!cachedShapes || cachedShapes.length === 0) {
+        const layered = (loadedFile.artwork?.page.layers.length ?? 0) > 1
+        const name = stripFileExtension(loadedFile.fileName)
+        const traced = tracePictures && loadedFile.artwork
+          ? loadedFile.artwork.page.pictures
+            .filter(({ layer }) => !layered || layer === null || selectedLayers.has(layer))
+            .flatMap((picture) => tracePagePicture(picture, {
+              name: layered && picture.layer !== null ? picture.layer : name,
+              units: project.meta.units,
+              use: geometryMode === 'paths' ? 'lines' : 'carve',
+            }))
+          : []
+        const shapes = [...(cachedShapes ?? []), ...traced]
+        if (shapes.length === 0) {
           setDialogError(td('dialogs.importGeometry.error.noGeometryFound'))
           setBusy(false)
           return
@@ -613,8 +656,8 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
         createdIds = importShapes({
           fileName: loadedFile.fileName,
           sourceType: loadedFile.sourceType,
-          shapes: cachedShapes,
-          classified: classification?.classified,
+          shapes,
+          classified: [...(classification?.classified ?? []), ...traced],
         })
 
         if (combinedWarnings.length > 0) {
@@ -758,6 +801,9 @@ export function ImportGeometryDialog({ onClose, onImportComplete }: ImportGeomet
                     artwork={loadedFile.artwork.page}
                     units={project.meta.units}
                     reading={reading}
+                    tracePictures={tracePictures}
+                    onTracePictures={setTracePictures}
+                    onOpenPicture={(picture) => { void openPagePicture(picture) }}
                     onPage={(page) => {
                       if (loadedFile.artwork) void loadArtwork(loadedFile.artwork.file, loadedFile.sourceType, page)
                     }}

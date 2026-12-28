@@ -203,7 +203,7 @@ function flatCutsAt(moves: ToolpathMove[], z: number): ToolpathMove[] {
 const sweptBy = (moves: ToolpathMove[], radius: number): ClipperPath[] => roundOffset(
   polylines(moves),
   radius,
-  (ClipperLib.EndType as unknown as { etOpenRound: number }).etOpenRound,
+  (ClipperLib.EndType as unknown as { etOpenRound: number; etOpenButt: number }).etOpenRound,
 )
 
 /** Area left once slivers under the noise radius are opened away. */

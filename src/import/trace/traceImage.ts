@@ -32,6 +32,7 @@ export type TraceImage = Pick<HeightImage, 'width' | 'height' | 'cols' | 'rows' 
 /** More shapes than this is noise rather than a design, and would only slow the project down. */
 export const MAX_TRACED_SHAPES = 1000
 export const MAX_SMOOTHING = 10
+export const MAX_CORNERS = 10
 
 export interface TraceSettings {
   /** 0 to 1: how dark a pixel must be to count as marked (how light, when inverted). */
@@ -40,6 +41,8 @@ export interface TraceSettings {
   invert: boolean
   /** 0 to `MAX_SMOOTHING`. */
   smoothing: number
+  /** 0 rounds corners off, `MAX_CORNERS` keeps every slight turn sharp; the middle when absent. */
+  corners?: number
   /** Areas smaller than a square with this side are left out, in finished units. */
   smallest: number
   /** Finished width of the whole picture. */
@@ -269,18 +272,20 @@ export function clampSmoothing(smoothing: number): number {
   return Math.min(MAX_SMOOTHING, Math.max(0, smoothing))
 }
 
-export function fitOptions(smoothing: number): FitOptions {
+export function fitOptions(smoothing: number, corners = MAX_CORNERS / 2): FitOptions {
+  // Half as sharp to twice as sharp a turn as usual.
+  const ease = 2 ** (1 - (2 * Math.min(MAX_CORNERS, Math.max(0, corners))) / MAX_CORNERS)
   return {
     tolerance: 0.3 + clampSmoothing(smoothing) * 0.12,
-    cornerAngle: ((45 + clampSmoothing(smoothing) * 6) * Math.PI) / 180,
+    cornerAngle: (Math.min(150, (45 + clampSmoothing(smoothing) * 6) * ease) * Math.PI) / 180,
     cornerReach: 4,
   }
 }
 
 /** An outline in samples as a finished shape. */
-export function finishOutline({ points, area }: { points: Point[]; area: number }, scale: Point, smoothing: number): TracedOutline {
+export function finishOutline({ points, area }: { points: Point[]; area: number }, scale: Point, smoothing: number, corners?: number): TracedOutline {
   return {
-    profile: transformProfile(fitClosedOutline(points, fitOptions(smoothing)), { a: scale.x, b: 0, c: 0, d: scale.y, e: 0, f: 0 }),
+    profile: transformProfile(fitClosedOutline(points, fitOptions(smoothing, corners)), { a: scale.x, b: 0, c: 0, d: scale.y, e: 0, f: 0 }),
     hole: area < 0,
     area: Math.abs(area) * scale.x * scale.y,
   }
@@ -295,7 +300,7 @@ export function traceImage(image: TraceImage, settings: TraceSettings): TraceRes
   if (found.length === 0) return { ok: false, reason: 'empty', count: 0 }
   if (found.length > MAX_TRACED_SHAPES) return { ok: false, reason: 'too-many', count: found.length }
   const scale = sampleSize(image, width)
-  return { ok: true, outlines: found.map((outline) => finishOutline(outline, scale, smoothing)) }
+  return { ok: true, outlines: found.map((outline) => finishOutline(outline, scale, smoothing, settings.corners)) }
 }
 
 /** Traced outlines as shapes to import, moved by `offset`, in a folder named after the picture, or one for each color. */

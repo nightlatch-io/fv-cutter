@@ -20,6 +20,7 @@ import type { AffineMatrix2D } from '../normalize'
 import { ArtworkError, ArtworkRecorder, type Artwork } from './artwork'
 import { readStandInFont, standInFontFile, type LoadArtworkFont } from './artworkFonts'
 import type { OutlineFont } from './glyphs'
+import type { DecodeJpeg } from './postscript/filters'
 import { Interpreter, PsQuit } from './postscript/interpreter'
 import { PsFile } from './postscript/objects'
 
@@ -40,6 +41,16 @@ export function withoutPreview(bytes: Uint8Array): Uint8Array {
   return bytes.subarray(start, start + view.getUint32(8, true))
 }
 
+async function jpegDecoder(): Promise<DecodeJpeg> {
+  const { JpegImage } = await import('pdfjs-dist/legacy/image_decoders/pdf.image_decoders.mjs')
+  return (file) => {
+    const image = new JpegImage()
+    image.parse(file)
+    // Like PDF, a program says itself when its inks are stored the other way round.
+    return Uint8Array.from(image.getData({ width: image.width, height: image.height, isSourcePDF: true }))
+  }
+}
+
 const LETTER = [0, 0, 612, 792]
 
 /** The page as the file states it, the exact one before the rounded one. */
@@ -56,9 +67,11 @@ function pageBox(text: string): number[] {
 
 export async function readEpsArtwork(file: Uint8Array, loadFont: LoadArtworkFont): Promise<Artwork> {
   const bytes = withoutPreview(file)
-  const [minX, minY, maxX, maxY] = pageBox(new TextDecoder('latin1').decode(bytes).replace(/\r\n?/g, '\n'))
+  const text = new TextDecoder('latin1').decode(bytes)
+  const [minX, minY, maxX, maxY] = pageBox(text.replace(/\r\n?/g, '\n'))
   const base: AffineMatrix2D = { a: 1, b: 0, c: 0, d: -1, e: -minX, f: maxY }
   const fonts = new Map<string, OutlineFont | null>()
+  const decodeJpeg = text.includes('DCTDecode') ? await jpegDecoder() : undefined
 
   // Programs run without waiting, so one that asks for a font starts over once it is there.
   for (;;) {
@@ -66,6 +79,7 @@ export async function readEpsArtwork(file: Uint8Array, loadFont: LoadArtworkFont
     const interpreter = new Interpreter({
       recorder,
       base,
+      decodeJpeg,
       standIn: (name) => {
         const fileName = standInFontFile(name)
         const font = fonts.get(fileName)
