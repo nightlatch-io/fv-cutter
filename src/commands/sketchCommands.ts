@@ -196,8 +196,7 @@ export function deriveSketchCommandPredicates({
     canLayOutText: selectedFeatures.length === 1
       && !hasLockedSelectedFeatures
       && selectedFeatures[0]?.kind === 'text'
-      && !!selectedFeatures[0]?.text
-      && !selectedFeatures[0].text.box,
+      && !!selectedFeatures[0]?.text,
     featureSketchEditActive,
     sketchEditFeatureOpen,
     selectedConstraintFeatureId,

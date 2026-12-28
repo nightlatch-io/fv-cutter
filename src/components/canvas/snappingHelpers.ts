@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { guidelineRay } from '../../store/helpers/drawingLayers'
 import type { SnapMode, SnapSettings } from '../../sketch/snapping'
 import { profileVertices, rectProfile } from '../../types/project'
 import type { AnchorTarget, ConstraintIntersectionReference, DimensionAnchor, Point, Project, SketchProfile } from '../../types/project'
@@ -417,12 +418,18 @@ function addGuidelineSnapCandidates(
 ) {
   const reach = snapRadiusPx / Math.max(vt.scale, 1e-9)
   const near = (axis: 'x' | 'y') => (project.guidelines ?? [])
-    .filter((guide) => guide.axis === axis && Math.abs(guide.position - rawPoint[axis]) <= reach)
+    .filter((guide) => guide.axis === axis && !guide.tilt && Math.abs(guide.position - rawPoint[axis]) <= reach)
     .sort((a, b) => Math.abs(a.position - rawPoint[axis]) - Math.abs(b.position - rawPoint[axis]))[0]?.position
   const x = near('x')
   const y = near('y')
   if (x !== undefined && y !== undefined) {
     pushSnapCandidate(candidates, rawPoint, vt, snapRadiusPx, 'intersection', { x, y })
+  }
+  for (const guide of project.guidelines ?? []) {
+    if (!guide.tilt) continue
+    const { at, direction } = guidelineRay(guide)
+    const along = (rawPoint.x - at.x) * direction.x + (rawPoint.y - at.y) * direction.y
+    pushSnapCandidate(candidates, rawPoint, vt, snapRadiusPx, 'line', { x: at.x + direction.x * along, y: at.y + direction.y * along })
   }
   const pushAlong = (axis: 'x' | 'y', place: (value: number) => number) => {
     const point = axis === 'x' ? { x: x!, y: place(rawPoint.y) } : { x: place(rawPoint.x), y: y! }

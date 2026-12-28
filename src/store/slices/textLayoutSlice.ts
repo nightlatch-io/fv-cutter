@@ -38,7 +38,8 @@ import { straightTextRunWidth, textRunConfig } from '../../text'
 import { cloneProject, syncFeatureTreeProject } from '../helpers/normalize'
 import { applyMatrixToPoint } from '../helpers/resolveFeatures'
 import { invertMatrix } from '../helpers/instanceTransforms'
-import { nextPlacementSession } from '../helpers/ids'
+import { nextPlacementSession, nextUniqueGeneratedId } from '../helpers/ids'
+import { textForBaseline, unboxedFrame } from '../helpers/textBoxes'
 import { resolveFeatureInstance } from '../helpers/resolveFeatures'
 import type { ProjectStore } from '../types'
 
@@ -83,8 +84,8 @@ export function createTextLayoutSlice(
       const featureId = s.selection.selectedFeatureId
       if (!featureId) return {}
       const feature = resolveFeatureInstance(s.project, featureId)
-      // A text box sizes its lines to its own frame, so it has no baseline to bend.
-      if (!feature || !feature.text || feature.text.box || feature.locked) return {}
+      const text = feature && textForBaseline(s.project, feature)
+      if (!feature || !text || feature.locked) return {}
 
       // Reopening on a run that already curves keeps its current baseline, so
       // the edit is repeatable rather than a one-shot that starts from scratch.
@@ -94,7 +95,7 @@ export function createTextLayoutSlice(
       const wanted = kind ?? existing?.kind ?? 'arc'
       const layout = existing?.kind === wanted
         ? existing
-        : createDefaultTextLayout(wanted, straightTextRunWidth(textRunConfig(feature.text, feature.operation)))
+        : createDefaultTextLayout(wanted, straightTextRunWidth(textRunConfig(text, feature.operation)))
 
       return {
         pendingAdd: null,
@@ -262,14 +263,23 @@ export function createTextLayoutSlice(
         (point) => applyMatrixToPoint(toLocal, point),
       )
 
+      // A curve needs lines of a fixed size. Only this copy leaves its box.
+      const definition = state.project.featureDefinitions[feature.definitionId]
+      const unboxed = localLayout && feature.text.box ? textForBaseline(state.project, feature) : null
+      const definitionId = unboxed ? nextUniqueGeneratedId(state.project, 'def-') : feature.definitionId
+      const featureDefinitions = unboxed
+        ? { ...state.project.featureDefinitions, [definitionId]: { ...definition, id: definitionId, text: unboxed, profile: unboxedFrame(unboxed, feature, definition.profile) } }
+        : state.project.featureDefinitions
+
       set((s) => ({
         project: syncFeatureTreeProject({
           ...s.project,
+          featureDefinitions,
           // The baseline lands on the instance row, never on the shared
           // definition — that is the whole point of the per-copy behaviour.
           features: s.project.features.map((row) => (
             row.id === pending.featureId
-              ? { ...row, textLayout: localLayout }
+              ? { ...row, definitionId, textLayout: localLayout }
               : row
           )),
           meta: { ...s.project.meta, modified: new Date().toISOString() },

@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import type { FeatureOperation, Point, TextAlign, TextBoxSettings, TextFontId, TextFontStyle } from '../../types/project'
+import type { FeatureOperation, Point, TextAlign, TextBoxSettings, TextFontId, TextFontStyle, TextStretch } from '../../types/project'
 import { useRestoreCanvasFocus } from '../../utils/useRestoreCanvasFocus'
 import {
   defaultFontIdForStyle, defaultStencilBridgeWidth, defaultTextToolConfig, getTextFontOptions, stencilApplies,
@@ -23,7 +23,7 @@ import {
 } from '../../text'
 import { storedUserFont, type UserFont } from '../../text/fontFile'
 import {
-  DEFAULT_TEXT_LINES, LETTER_SPACING_RANGE, LINE_SPACING_RANGE, normalizeTextString, textBlockKey,
+  carryTextGaps, DEFAULT_TEXT_LINES, LETTER_GAP_RANGE, LETTER_SPACING_RANGE, LINE_SPACING_RANGE, normalizeTextGaps, normalizeTextString, textBlockKey,
 } from '../../text/textSettings'
 import { useFontLibraryStore } from '../../store/fontLibraryStore'
 import { useProjectStore } from '../../store/projectStore'
@@ -92,6 +92,14 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
   const [boxWidth, setBoxWidth] = useState(String(shape?.width ?? (units === 'inch' ? 4 : 100)))
   const [boxHeight, setBoxHeight] = useState(String(shape?.height ?? (units === 'inch' ? 2 : 50)))
   const [margin, setMargin] = useState(String(defaults.box?.margin ?? (units === 'inch' ? 0.2 : 5)))
+  const [stretchX, setStretchX] = useState<TextStretch | 'none'>(defaults.box?.stretchX ?? 'none')
+  const [stretchY, setStretchY] = useState<TextStretch | 'none'>(defaults.box?.stretchY ?? 'none')
+  const [vertical, setVertical] = useState(!!defaults.lines?.vertical)
+  const [plainLetters, setPlainLetters] = useState(!!defaults.plainLetters)
+  // Kept with the text they were set on, so editing the text carries them along.
+  const [gapState, setGapState] = useState({ gaps: defaults.gaps ?? {}, text: defaults.text })
+  const [gapPlace, setGapPlace] = useState(0)
+  const [gapText, setGapText] = useState<string | null>(null)
   const [verticalAlign, setVerticalAlign] = useState<TextBoxSettings['verticalAlign']>(defaults.box?.verticalAlign ?? 'middle')
 
   // What this save would store, compared with the run the dialog opened on
@@ -118,7 +126,7 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
     }
     : null
   const hasBox = fit !== 'height'
-  const hasLines = hasBox || normalizeTextString(text, true).includes('\n')
+  const hasLines = hasBox || vertical || normalizeTextString(text, true).includes('\n')
   const boxSize = fit === 'shape' && shape
     ? { width: shape.width, height: shape.height }
     : isEdit ? defaults.boxSize ?? null : { width: Number(boxWidth), height: Number(boxHeight) }
@@ -133,15 +141,32 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
     : []
   // Leaving a box, a run needs a height again; otherwise a placed run's frame sets its size.
   const asksHeight = !hasBox && (!isEdit || !!defaults.box)
+  const letterList = [...textValue]
+  const gaps = carryTextGaps(gapState.gaps, gapState.text, textValue)
+  const pairs = letterList.slice(0, -1).flatMap((char, place) => (
+    char === '\n' || letterList[place + 1] === '\n' ? [] : [{ value: String(place), label: `${char === ' ' ? '␣' : char}${letterList[place + 1] === ' ' ? '␣' : letterList[place + 1]}  (${place + 1})` }]
+  ))
+  const shownPair = pairs.some(({ value }) => value === String(gapPlace)) ? String(gapPlace) : pairs[0]?.value
+  const gapValueText = gapText ?? String(gaps[shownPair ?? ''] ?? 0)
+  const gapValid = inRange(Number(gapValueText), LETTER_GAP_RANGE) && gapValueText.trim() !== ''
   const valid = textValue !== '' && parsedSize > 0 && Number.isFinite(parsedSize)
     && (!stencilOn || !showStencil || bridgeWidthValid)
-    && spacingValid && (!hasLines || lineSpacingValid) && (!hasBox || (marginValid && boxValid))
+    && gapValid && spacingValid && (!hasLines || lineSpacingValid) && (!hasBox || (marginValid && boxValid))
     && (!userFont || !!font)
   const block = {
     font,
     letterSpacing: Number(spacing) || undefined,
-    lines: hasLines ? { align, spacing: Number(lineSpacing) } : null,
-    box: hasBox ? { margin: Number(margin), verticalAlign } : null,
+    gaps: normalizeTextGaps(gaps) ?? null,
+    plainLetters: plainLetters ? true as const : undefined,
+    lines: hasLines ? { align, spacing: Number(lineSpacing), ...(vertical ? { vertical: true as const } : {}) } : null,
+    box: hasBox
+      ? {
+        margin: Number(margin),
+        verticalAlign,
+        ...(stretchX === 'none' ? {} : { stretchX }),
+        ...(stretchY === 'none' ? {} : { stretchY }),
+      }
+      : null,
   }
   const config: TextToolConfig = {
     text: textValue,
@@ -166,6 +191,15 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
     block: textBlockKey(defaults),
   }
   const canApply = valid && (!isEdit || formHasChanges(saved, draft))
+
+  function setGap(value: string) {
+    setGapText(value)
+    const size = Number(value)
+    if (!shownPair || value.trim() === '' || !inRange(size, LETTER_GAP_RANGE)) return
+    setGapState({ gaps: { ...gaps, [shownPair]: size }, text: textValue })
+  }
+
+  const stretchOptions = (['none', 'spacing', 'letters'] as const).map((value) => ({ value: value as TextStretch | 'none', label: td(`dialogs.textTool.stretch.${value}`) }))
 
   function td(key: keyof typeof dialogsEn, params?: MessageParams): string {
     return t(key, params)
@@ -273,7 +307,7 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
                   rows={3}
                   value={text}
                   onChange={(event) => setText(event.target.value)}
-                  spellCheck={false}
+                  spellCheck
                   autoFocus
                 />
               </div>
@@ -423,6 +457,46 @@ export function TextToolDialog({ onClose, onConfirm, initial, mode = 'create', l
                 />
               ) : null}
             </div>
+            {pairs.length > 0 && !vertical ? (
+              <div className="text-dialog__pair">
+                <div className="dialog-section-group">
+                  <label className="dialog-section-title">{td('dialogs.textTool.gapPair')}</label>
+                  <div className="properties-field">
+                    <Select
+                      value={shownPair!}
+                      options={pairs}
+                      onChange={(value) => {
+                        setGapPlace(Number(value))
+                        setGapText(null)
+                      }}
+                    />
+                  </div>
+                </div>
+                <NumberField id="text-tool-gap" label={td('dialogs.textTool.gapSize')} value={gapValueText} valid={gapValid} onChange={setGap} />
+              </div>
+            ) : null}
+            {userFont && font?.words ? (
+              <label className="import-dialog__toggle-row">
+                <span className="import-dialog__toggle-label">{td('dialogs.textTool.ligatures')}</span>
+                <input id="text-tool-ligatures" className="import-dialog__toggle-input" type="checkbox" checked={!plainLetters} onChange={(event) => setPlainLetters(!event.target.checked)} />
+              </label>
+            ) : null}
+            <label className="import-dialog__toggle-row">
+              <span className="import-dialog__toggle-label">{td('dialogs.textTool.vertical')}</span>
+              <input id="text-tool-vertical" className="import-dialog__toggle-input" type="checkbox" checked={vertical} onChange={(event) => setVertical(event.target.checked)} />
+            </label>
+            {hasBox ? (
+              <div className="text-dialog__pair">
+                <div className="dialog-section-group">
+                  <label className="dialog-section-title">{td('dialogs.textTool.stretchX')}</label>
+                  <div className="properties-field"><Select value={stretchX} options={stretchOptions} onChange={setStretchX} /></div>
+                </div>
+                <div className="dialog-section-group">
+                  <label className="dialog-section-title">{td('dialogs.textTool.stretchY')}</label>
+                  <div className="properties-field"><Select value={stretchY} options={stretchOptions} onChange={setStretchY} /></div>
+                </div>
+              </div>
+            ) : null}
             {curved ? null : (
               <div className="dialog-section-group">
                 <label className="dialog-section-title">{td('dialogs.textTool.fit')}</label>

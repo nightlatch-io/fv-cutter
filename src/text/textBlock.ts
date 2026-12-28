@@ -21,7 +21,7 @@
  */
 
 import type { TextAlign, TextBoxSettings, TextLineSettings } from '../types/project'
-import { uniteContours, type UnitContour, type UnitGlyph } from './fontGlyphs'
+import { uniteContours, type UnitContour, type UnitGlyph, type WordPiece } from './fontGlyphs'
 
 /** Where the letters come from. Distances are in units of the letter height. */
 export interface BlockLetters {
@@ -29,6 +29,10 @@ export interface BlockLetters {
   kerning: (left: string, right: string) => number
   /** Space after every letter, on top of its own advance. */
   letterSpacing: number
+  /** A word drawn as a whole, or null to set it letter by letter. */
+  word?: (word: string) => WordPiece[] | null
+  /** Extra space after the character at this place in the text. */
+  gap?: (place: number) => number
 }
 
 export interface PlacedContour extends UnitContour {
@@ -51,7 +55,7 @@ export interface TextBlockRequest {
 }
 
 interface Extent { minX: number; maxX: number; minY: number; maxY: number }
-interface PlacedGlyph { char: string; x: number; glyph: UnitGlyph }
+interface PlacedGlyph { char: string; x: number; y: number; glyph: UnitGlyph }
 interface Line { glyphs: PlacedGlyph[]; extent: Extent | null }
 
 /** Normal distance between baselines, in letter heights. */
@@ -78,29 +82,51 @@ function glyphExtent(glyph: UnitGlyph): Extent | null {
   return extent
 }
 
-function setLine(text: string, letters: BlockLetters): Line {
+/** A character and its place in the whole text. */
+interface Letter { char: string; place: number }
+
+function setLine(run: readonly Letter[], letters: BlockLetters): Line {
   const glyphs: PlacedGlyph[] = []
   let extent = null as Extent | null
   let x = 0
   let previous: string | null = null
-  for (const char of text) {
+  const put = (char: string, glyph: UnitGlyph, dx: number, dy: number, after: number): void => {
+    glyphs.push({ char, x: x + dx, y: dy, glyph })
+    const own = glyphExtent(glyph)
+    if (own) {
+      extent = {
+        minX: Math.min(extent?.minX ?? Infinity, own.minX + x + dx),
+        maxX: Math.max(extent?.maxX ?? -Infinity, own.maxX + x + dx),
+        minY: Math.min(extent?.minY ?? Infinity, own.minY + dy),
+        maxY: Math.max(extent?.maxY ?? -Infinity, own.maxY + dy),
+      }
+    }
+    x += glyph.advance + letters.letterSpacing + after
+  }
+  for (let index = 0; index < run.length; index += 1) {
+    const { char, place } = run[index]
+    const startsWord = letters.word && char !== ' ' && (index === 0 || run[index - 1].char === ' ')
+    if (startsWord) {
+      let end = index
+      while (end < run.length && run[end].char !== ' ') end += 1
+      const word = run.slice(index, end)
+      // A gap set by hand parts the letters it is between.
+      const parted = word.slice(0, -1).some((letter) => letters.gap?.(letter.place))
+      const pieces = parted ? null : letters.word!(word.map((letter) => letter.char).join(''))
+      if (pieces) {
+        pieces.forEach((piece, i) => put(piece.letters, piece.glyph, piece.x, piece.y, i === pieces.length - 1 ? letters.gap?.(run[end - 1].place) ?? 0 : 0))
+        previous = null
+        index = end - 1
+        continue
+      }
+    }
     const glyph = letters.glyph(char)
     if (!glyph) {
       previous = null
       continue
     }
     if (previous !== null) x += letters.kerning(previous, char)
-    glyphs.push({ char, x, glyph })
-    const own = glyphExtent(glyph)
-    if (own) {
-      extent = {
-        minX: Math.min(extent?.minX ?? Infinity, own.minX + x),
-        maxX: Math.max(extent?.maxX ?? -Infinity, own.maxX + x),
-        minY: Math.min(extent?.minY ?? Infinity, own.minY),
-        maxY: Math.max(extent?.maxY ?? -Infinity, own.maxY),
-      }
-    }
-    x += glyph.advance + letters.letterSpacing
+    put(char, glyph, 0, 0, letters.gap?.(place) ?? 0)
     previous = char
   }
   return { glyphs, extent }
@@ -110,21 +136,34 @@ function lineWidth(line: Line): number {
   return line.extent ? line.extent.maxX - line.extent.minX : 0
 }
 
+function wordsOf(run: readonly Letter[]): Letter[][] {
+  const words: Letter[][] = []
+  let word: Letter[] = []
+  for (const letter of [...run, { char: ' ', place: -1 }]) {
+    if (!/\s/.test(letter.char)) word.push(letter)
+    else if (word.length > 0) {
+      words.push(word)
+      word = []
+    }
+  }
+  return words
+}
+
 /** Break paragraphs at spaces so no line is wider than `width`, unless one word is. */
-function wrapLines(paragraphs: string[], letters: BlockLetters, width: number): Line[] {
+function wrapLines(paragraphs: Letter[][], letters: BlockLetters, width: number): Line[] {
   return paragraphs.flatMap((paragraph) => {
     const lines: Line[] = []
-    let text = ''
-    let line = setLine('', letters)
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      const longerText = text ? `${text} ${word}` : word
-      const longer = setLine(longerText, letters)
-      if (text && lineWidth(longer) > width) {
+    let run: Letter[] = []
+    let line = setLine([], letters)
+    for (const word of wordsOf(paragraph)) {
+      const longerRun = run.length > 0 ? [...run, { char: ' ', place: -1 }, ...word] : word
+      const longer = setLine(longerRun, letters)
+      if (run.length > 0 && lineWidth(longer) > width) {
         lines.push(line)
-        text = word
+        run = word
         line = setLine(word, letters)
       } else {
-        text = longerText
+        run = longerRun
         line = longer
       }
     }
@@ -153,7 +192,7 @@ function alignShare(align: TextAlign | TextBoxSettings['verticalAlign']): number
 
 /** Largest letter height whose lines stay inside the box, and those lines. */
 function fitToBox(
-  paragraphs: string[],
+  paragraphs: Letter[][],
   letters: BlockLetters,
   pitch: number,
   width: number,
@@ -188,10 +227,16 @@ function fitToBox(
 
 export function layoutTextBlock(request: TextBlockRequest, letters: BlockLetters): TextBlock | null {
   const pitch = (LINE_PITCH * request.lines.spacing) / 100
-  const paragraphs = request.text.split('\n')
+  const paragraphs: Letter[][] = [[]]
+  ;[...request.text].forEach((char, place) => {
+    if (char === '\n') paragraphs.push([])
+    else paragraphs[paragraphs.length - 1].push({ char, place })
+  })
   const { box } = request
   // A margin that leaves no room would hide the text, so it stops short of that.
   const margin = box ? Math.min(box.margin, Math.min(box.width, box.height) * 0.45) : 0
+
+  if (request.lines.vertical) return stackLetters(request, paragraphs, letters, margin)
 
   const fitted = box
     ? fitToBox(paragraphs, letters, pitch, box.width - margin * 2, box.height - margin * 2)
@@ -204,15 +249,25 @@ export function layoutTextBlock(request: TextBlockRequest, letters: BlockLetters
   const spareHeight = box ? box.height - margin * 2 - (extent.maxY - extent.minY) * size : 0
   const top = margin + spareHeight * alignShare(box?.verticalAlign ?? 'top') - extent.minY * size
   const share = alignShare(request.lines.align)
+  const areaHeight = box ? box.height - margin * 2 : 0
+  const textHeight = (extent.maxY - extent.minY) * size
+  // Letters grow in one direction only; room between them is shared out evenly.
+  const wide = box?.stretchX === 'letters' && extent.width > 0 ? areaWidth / (extent.width * size) : 1
+  const tall = box?.stretchY === 'letters' && textHeight > 0 ? areaHeight / textHeight : 1
+  const between = box?.stretchY === 'spacing' && lines.length > 1 ? (areaHeight - textHeight) / (lines.length - 1) : 0
+  const originY = tall !== 1 || between > 0 ? margin - extent.minY * size * tall : top
 
   let glyphIndex = 0
   const contours = lines.flatMap((line, lineIndex) => {
-    const left = margin + (areaWidth - lineWidth(line) * size) * share - (line.extent?.minX ?? 0) * size
-    const baseline = top + lineIndex * pitch * size
-    return line.glyphs.flatMap(({ char, x, glyph }) => {
+    const width = lineWidth(line) * size * wide
+    const last = line.glyphs.length - 1
+    const apart = box?.stretchX === 'spacing' && last > 0 ? (areaWidth - width) / last : 0
+    const left = margin + (apart ? 0 : (areaWidth - width) * share) - (line.extent?.minX ?? 0) * size * wide
+    const baseline = originY + lineIndex * (pitch * size * tall + between)
+    return line.glyphs.flatMap(({ char, x, y, glyph }, index) => {
       glyphIndex += 1
       return glyph.contours.map(({ points, hole }): PlacedContour => ({
-        points: points.map((point) => ({ x: left + (x + point.x) * size, y: baseline + point.y * size })),
+        points: points.map((point) => ({ x: left + (x + point.x) * size * wide + apart * index, y: baseline + (y + point.y) * size * tall })),
         hole,
         glyphIndex,
         glyphChar: char,
@@ -220,6 +275,61 @@ export function layoutTextBlock(request: TextBlockRequest, letters: BlockLetters
     })
   })
   return { contours, size }
+}
+
+/** Normal distance between letters that stand under each other, in letter heights. */
+const STACK_PITCH = 1.3
+
+/** Every line as a column, the first one on the left. */
+function stackLetters({ size, lines, box }: TextBlockRequest, paragraphs: Letter[][], letters: BlockLetters, margin: number): TextBlock | null {
+  const placed: PlacedContour[] = []
+  let glyphIndex = 0
+  const pitch = STACK_PITCH + letters.letterSpacing
+  const longest = Math.max(...paragraphs.map((paragraph) => paragraph.length))
+  paragraphs.forEach((paragraph, column) => {
+    const center = (column * LINE_PITCH * lines.spacing) / 100
+    let y = (longest - paragraph.length) * pitch * alignShare(lines.align)
+    for (const { char, place } of paragraph) {
+      const glyph = letters.glyph(char)
+      const own = glyph && glyphExtent(glyph)
+      if (glyph && own) {
+        glyphIndex += 1
+        const dx = center - (own.minX + own.maxX) / 2
+        const at = y
+        placed.push(...glyph.contours.map(({ points, hole }) => ({
+          points: points.map((point) => ({ x: point.x + dx, y: point.y + at })), hole, glyphIndex, glyphChar: char,
+        })))
+      }
+      y += pitch + (letters.gap?.(place) ?? 0)
+    }
+  })
+  if (placed.length === 0) return null
+  const extent = groupExtent(placed)
+  const [width, height] = [extent.maxX - extent.minX, extent.maxY - extent.minY]
+  const area = box ? { width: box.width - margin * 2, height: box.height - margin * 2 } : null
+  const scale = area ? Math.min(area.width / Math.max(width, 1e-9), area.height / Math.max(height, 1e-9)) : size
+  const wide = area && box?.stretchX ? area.width / (width * scale) : 1
+  const tall = area && box?.stretchY ? area.height / (height * scale) : 1
+  const left = margin + (area ? (area.width - width * scale * wide) / 2 : 0)
+  const top = margin + (area ? (area.height - height * scale * tall) * alignShare(box!.verticalAlign) : 0)
+  return {
+    size: scale,
+    contours: placed.map((contour) => ({
+      ...contour,
+      points: contour.points.map(({ x, y }) => ({ x: left + (x - extent.minX) * scale * wide, y: top + (y - extent.minY) * scale * tall })),
+    })),
+  }
+}
+
+/** A box's text as fixed lines at the size the box gave them, so it can follow a curve. */
+export function linesFromBox(request: TextBlockRequest, letters: BlockLetters): { text: string; size: number } | null {
+  const { box, lines } = request
+  if (!box || lines.vertical) return null
+  const margin = Math.min(box.margin, Math.min(box.width, box.height) * 0.45)
+  const paragraphs = request.text.split('\n').map((paragraph) => [...paragraph].map((char): Letter => ({ char, place: -1 })))
+  const fitted = fitToBox(paragraphs, letters, (LINE_PITCH * lines.spacing) / 100, box.width - margin * 2, box.height - margin * 2)
+  if (!fitted) return null
+  return { size: fitted.size, text: fitted.lines.map((line) => line.glyphs.map(({ char }) => char).join('')).join('\n') }
 }
 
 interface Group { contours: PlacedContour[]; extent: Extent }

@@ -143,6 +143,17 @@ function testClosedPathUsesTheSeamWithoutDuplicatingIt() {
   console.log('closed path seam: PASSED')
 }
 
+function testGridShiftsEveryOtherRowAndColumn() {
+  const at = (shift: { shiftX?: number; shiftY?: number }) => {
+    const plan = planFeatureDistribution({ sourcePivot: { x: 0, y: 0 }, spec: { mode: 'grid', rows: 3, columns: 2, spacingX: 10, spacingY: 8, startScale: 100, endScale: 100, ...shift } })
+    assert(plan.ok, 'shifted plan should be valid')
+    return plan.placements.map(({ position }) => `${position.x},${position.y}`).sort().join(' ')
+  }
+  assert(at({ shiftX: 5 }) === ['0,16', '10,0', '10,16', '15,8', '5,8'].sort().join(' '), `rows are shifted: ${at({ shiftX: 5 })}`)
+  assert(at({ shiftY: 4 }) === ['0,8', '0,16', '10,4', '10,12', '10,20'].sort().join(' '), `columns are shifted: ${at({ shiftY: 4 })}`)
+  console.log('grid shift: PASSED')
+}
+
 function testPlacementTransformMapsTheGroupPivotToTheTarget() {
   const plan = planFeatureDistribution({
     sourcePivot: { x: 4, y: 6 },
@@ -156,6 +167,7 @@ function testPlacementTransformMapsTheGroupPivotToTheTarget() {
 }
 
 testDefaultGridSpacingUsesTheProjectUnits()
+testGridShiftsEveryOtherRowAndColumn()
 testGridKeepsTheSourceAsOriginAndTapersCreatedCopies()
 testRadialStartsAtTheSourceAndAvoidsDuplicatingTheEndpoint()
 testPathSupportsMixedLineAndArcAtEqualArcLength()

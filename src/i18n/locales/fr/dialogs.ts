@@ -785,4 +785,13 @@ export const dialogsFr: Record<keyof typeof dialogsEn, string> = {
   'dialogs.importProject.finding.bottomSetupMapped': 'La feuille contient de la géométrie sur la face inférieure ; associée à un montage inférieur avec retournement manuel. Vérifiez l’axe de retournement et l’origine avant l’usinage.',
   'dialogs.importProject.finding.otherSheetsOmitted': 'Le fichier contient {sheetCount} feuilles ; seule « {sheetName} » a été importée. Relancez Importer un projet pour les autres feuilles.',
   'dialogs.importProject.finding.vectorWarning': '{warning}',
+  'dialogs.textTool.ligatures': 'Lier les lettres comme le prévoit la police',
+  'dialogs.textTool.vertical': 'Lettres les unes sous les autres',
+  'dialogs.textTool.gapPair': 'Paire de lettres',
+  'dialogs.textTool.gapSize': 'Espace en plus (%)',
+  'dialogs.textTool.stretchX': 'Remplir la largeur par',
+  'dialogs.textTool.stretchY': 'Remplir la hauteur par',
+  'dialogs.textTool.stretch.none': 'Rien',
+  'dialogs.textTool.stretch.spacing': 'Espacement',
+  'dialogs.textTool.stretch.letters': 'Lettres étirées',
 }

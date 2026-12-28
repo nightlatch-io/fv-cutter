@@ -124,6 +124,8 @@ export function FeatureDistributionPanel({
               {/* Spacing is typed as it steps on the face being drawn on; the spec keeps it in stock space (#945). */}
               <NumberField label={t('canvas.featureDistribution.spacingX')} value={offsets.x(spec.spacingX)} onChange={(event) => onUpdate({ ...spec, spacingX: offsets.x(inputNumber(event)) })} />
               <NumberField label={t('canvas.featureDistribution.spacingY')} value={offsets.y(spec.spacingY)} onChange={(event) => onUpdate({ ...spec, spacingY: offsets.y(inputNumber(event)) })} />
+              <NumberField label={t('canvas.featureDistribution.shiftX')} value={offsets.x(spec.shiftX ?? 0)} onChange={(event) => onUpdate({ ...spec, shiftX: offsets.x(inputNumber(event)) })} />
+              <NumberField label={t('canvas.featureDistribution.shiftY')} value={offsets.y(spec.shiftY ?? 0)} onChange={(event) => onUpdate({ ...spec, shiftY: offsets.y(inputNumber(event)) })} />
             </div>
           )}
 

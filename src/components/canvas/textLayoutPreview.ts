@@ -27,7 +27,8 @@ import type { PendingTextLayout } from '../../store/types'
 import type { Point, Project } from '../../types/project'
 import { generateTextShapes, textRunConfig } from '../../text'
 import { localTextLayout, textArcDragPlacement } from '../../sketch/textPlacement'
-import { applyMatrixToPoint, resolveFeatureInstance, type ResolvedSketchFeature } from '../../store/helpers/resolveFeatures'
+import { applyMatrixToPoint, resolveFeatureInstance } from '../../store/helpers/resolveFeatures'
+import { textForBaseline } from '../../store/helpers/textBoxes'
 import { invertMatrix } from '../../store/helpers/instanceTransforms'
 import { transformProfile } from '../../geometry/profile'
 import { drawPendingPoint, drawPreviewProfile } from './previewPrimitives'
@@ -40,10 +41,11 @@ import type { ViewTransform } from './viewTransform'
  */
 export function textLayoutConfigFor(project: Project, pending: PendingTextLayout | null) {
   const target = pending ? resolveFeatureInstance(project, pending.featureId) : null
-  if (!pending || !target?.text) {
+  const text = target && textForBaseline(project, target)
+  if (!pending || !target || !text) {
     return null
   }
-  return textRunConfig(target.text, target.operation, pending.layout)
+  return textRunConfig(text, target.operation, pending.layout)
 }
 
 export function drawTextLayoutPreview(
@@ -54,9 +56,11 @@ export function drawTextLayoutPreview(
   vt: ViewTransform,
 ) {
   const target = resolveFeatureInstance(project, pending.featureId)
-  if (!target?.text) {
+  const text = target && textForBaseline(project, target)
+  if (!target || !text) {
     return
   }
+  const config = textRunConfig(text, target.operation)
 
   // Nothing to preview until an arc has its centre: without one the run would
   // be drawn around the origin, which reads as the text flying off somewhere
@@ -69,7 +73,7 @@ export function drawTextLayoutPreview(
   // same helper the commit uses.
   const dragged = pending.layout?.kind === 'arc' && pending.center && currentPreviewPoint
     ? textArcDragPlacement(
-      { ...configOf(target), layout: pending.layout },
+      { ...config, layout: pending.layout },
       pending.center,
       currentPreviewPoint,
       pending.directionPinned,
@@ -91,7 +95,7 @@ export function drawTextLayoutPreview(
   }
 
   // And resolved the way the canvas will resolve it once applied.
-  for (const shape of generateTextShapes({ ...configOf(target), layout: localLayout }, { x: 0, y: 0 })) {
+  for (const shape of generateTextShapes({ ...config, layout: localLayout }, { x: 0, y: 0 })) {
     drawPreviewProfile(
       ctx,
       transformProfile(shape.profile, (point) => applyMatrixToPoint(target.transform, point)),
@@ -102,8 +106,4 @@ export function drawTextLayoutPreview(
   if (pending.center) {
     drawPendingPoint(ctx, pending.center, vt)
   }
-}
-
-function configOf(target: ResolvedSketchFeature) {
-  return textRunConfig(target.text!, target.operation)
 }

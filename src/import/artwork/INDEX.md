@@ -10,7 +10,7 @@ PDF, Illustrator (.ai) and EPS files as editable outlines (FV cutter).
 - `readArtwork.ts` — tells PDF from PostScript by content, not extension
 - `pdfArtwork.ts` — PDF and PDF-based .ai through pdf.js's operator list, letters as outlines, optional content as layers
 - `epsArtwork.ts` — EPS: preview header, page box, runs the interpreter and starts over once a missing font is loaded
-- `clipOutlines.ts` — cuts shapes and lines along a mask; compares fine polygons, then rebuilds each piece from the curve it came from
+- masks are applied with `src/sketch/outlineArea.ts`
 - `pagePictures.ts` — traces the pictures of a page and puts the outlines in the picture's place, turned and masked like it
 - `glyphs.ts` — letter outlines from Type 1, CFF and TrueType programs, encodings
 - `artworkFonts.ts` — which of pdf.js's fonts stands in for one the file does not carry

@@ -16,14 +16,15 @@
 
 /**
  * Replaces the outlines of features in place: same row, same depth, same
- * layer, same operations. Text and generated shapes become plain outlines
- * first, because a bent letter is no longer a letter of the font.
+ * layer, same operations. Generated shapes become plain outlines first, and so
+ * does text unless the change can be kept with it.
  */
 
-import type { FeatureDefinition, FeatureFolder, FeatureInstance, FeatureOperation, Project, SketchProfile } from '../../types/project'
-import { inferFeatureKind } from '../../types/project'
+import type { FeatureDefinition, FeatureFolder, FeatureInstance, FeatureOperation, Project, SketchProfile, TextReshape } from '../../types/project'
+import { inferFeatureKind, profileVertices } from '../../types/project'
 import { isCannedFeature, cannedShapeIsModel, resolveCannedShapeShapes } from '../../cannedShapes'
 import { resolveTextFeatureShapes } from '../../text'
+import { reshapeFrame } from '../../text/textReshape'
 import type { OutlineRepair } from '../../sketch/outlineCheck'
 import { createFeatureInstance, gcOrphanedDefinitions } from './featureDefinitions'
 import { sectionForOperation } from './featureRoles'
@@ -108,17 +109,38 @@ function finish(project: Project): Project {
   })
 }
 
-/** Sends every outline of the given features through `reshape`. Returns the ids that now carry them. */
+/** A change that text can keep and go through again when it is retyped. */
+export type KeptReshape = TextReshape extends infer T ? T extends TextReshape ? Omit<T, 'frame' | 'grown'> : never : never
+
+/**
+ * Sends every outline of the given features through `reshape`. Text that can
+ * hold the same change as `kept` stays text. Returns the ids that now carry them.
+ */
 export function reshapeFeatures(
   project: Project,
   ids: readonly string[],
   reshape: (profile: SketchProfile) => SketchProfile,
+  kept?: KeptReshape,
 ): { project: Project; ids: string[] } {
   let next = project
   const replaced = new Map<string, string[]>()
   for (const id of ids) {
     const source = resolveFeatureInstance(next, id)
     if (!source || !canReshape(source)) continue
+    const frame = kept && source.text ? reshapeFrame(profileVertices(source.sketch.profile)) : null
+    if (frame && source.text) {
+      // A definition of its own: linked copies of the text keep their shape.
+      const definitionId = nextUniqueGeneratedId(next, 'def-')
+      const definition = next.featureDefinitions[source.definitionId]
+      const text = { ...source.text, reshape: [...(source.text.reshape ?? []), { ...kept, frame } as TextReshape] }
+      replaced.set(id, [id])
+      next = {
+        ...next,
+        featureDefinitions: { ...next.featureDefinitions, [definitionId]: { ...definition, id: definitionId, text } },
+        features: next.features.map((feature) => (feature.id === id ? { ...feature, definitionId } : feature)),
+      }
+      continue
+    }
     const parts = featureOutlines(source)
     if (parts.length === 0) continue
     const definitions = { ...next.featureDefinitions }
@@ -159,26 +181,60 @@ export function reshapeFeatures(
   return { project: finish(retarget(next, replaced)), ids: [...replaced.values()].flat() }
 }
 
+/** Whether a text holds distortions that can be taken back. */
+export function isReshapedText(feature: ResolvedSketchFeature): boolean {
+  return !feature.locked && !!feature.text?.reshape?.length
+}
+
+/** Takes the last distortion of every given text back. */
+export function undoTextReshape(project: Project, ids: readonly string[]): Project {
+  const definitions = { ...project.featureDefinitions }
+  const features = project.features.map((feature) => {
+    const source = ids.includes(feature.id) ? resolveFeatureInstance(project, feature.id) : null
+    if (!source?.text || !isReshapedText(source)) return feature
+    const definitionId = nextUniqueGeneratedId({ ...project, featureDefinitions: definitions }, 'def-')
+    const { reshape, ...text } = source.text
+    const rest = reshape!.slice(0, -1)
+    definitions[definitionId] = { ...definitions[feature.definitionId], id: definitionId, text: { ...text, ...(rest.length > 0 ? { reshape: rest } : {}) } }
+    return { ...feature, definitionId }
+  })
+  return finish({ ...project, featureDefinitions: definitions, features })
+}
+
+/** What an opening in a shape does; for lines and regions there is no such thing. */
+function openingIn(operation: FeatureOperation): FeatureOperation {
+  if (operation === 'add') return 'subtract'
+  return operation === 'subtract' ? 'add' : operation
+}
+
 /** Writes back what `repairOutlines` changed and removed. */
 export function applyOutlineRepair(project: Project, repair: OutlineRepair): Project {
   const definitions = { ...project.featureDefinitions }
+  const extra = new Map<string, string[]>()
+  const row = (source: ResolvedSketchFeature, profile: SketchProfile, operation: FeatureOperation, id: string, name: string): FeatureInstance => {
+    const definitionId = nextUniqueGeneratedId({ ...project, featureDefinitions: definitions }, 'def-')
+    definitions[definitionId] = outlineDefinition(definitionId, profile, operation, source)
+    return createFeatureInstance({ ...source, id, name, textLayout: null, sketch: { ...source.sketch, constraints: [] } }, definitionId)
+  }
   const features = project.features.flatMap((feature): FeatureInstance[] => {
     if (repair.removed.has(feature.id)) return []
     const profile = repair.changed.get(feature.id)
     const source = profile && resolveFeatureInstance(project, feature.id)
     if (!profile || !source) return [feature]
-    const definitionId = nextUniqueGeneratedId({ ...project, featureDefinitions: definitions }, 'def-')
-    definitions[definitionId] = outlineDefinition(definitionId, profile, source.operation, source)
-    return [createFeatureInstance({ ...source, textLayout: null, sketch: { ...source.sketch, constraints: [] } }, definitionId)]
+    const others = (repair.added.get(feature.id) ?? []).map((part, index) => (
+      row(source, part.profile, part.hole ? openingIn(source.operation) : source.operation, nextUniqueGeneratedId(project, 'f'), `${source.name} ${index + 2}`)
+    ))
+    if (others.length > 0) extra.set(feature.id, others.map(({ id }) => id))
+    return [row(source, profile, source.operation, feature.id, source.name), ...others]
   })
   const finalId = (id: string): string | null => {
     let at: string | null = id
     while (at !== null && repair.removed.has(at)) at = repair.removed.get(at) ?? null
     return at
   }
-  const replaced = new Map([...repair.removed.keys()].map((id) => {
+  const replaced = new Map([...repair.removed.keys(), ...extra.keys()].map((id) => {
     const kept = finalId(id)
-    return [id, kept === null ? [] : [kept]] as const
+    return [id, kept === null ? [] : [kept, ...(extra.get(kept) ?? [])]] as const
   }))
   const touched = new Set([...repair.changed.keys(), ...repair.removed.keys()])
   return finish(retarget({ ...project, featureDefinitions: definitions, features: invalidateConstraints(features, touched) }, replaced))

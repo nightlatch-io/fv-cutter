@@ -18,8 +18,12 @@
 
 import type { CheckedOutline } from '../../sketch/outlineCheck'
 import type { Box } from '../../sketch/distort'
+import { profilePathLength } from '../../sketch/featureDistribution'
+import { INCH_SCALE, joinArea } from '../../sketch/outlineArea'
+import { enclosedArea } from '../../sketch/segmentParts'
+import type { TrimmableOutline } from '../../sketch/trimOutline'
 import { editableProjectFeatures } from '../../store/helpers/activeFace'
-import { canReshape, featureOutlines, hasStoredOutline } from '../../store/helpers/outlineEdits'
+import { canReshape, featureOutlines, hasStoredOutline, isReshapedText } from '../../store/helpers/outlineEdits'
 import { resolveFeatureInstances, type ResolvedSketchFeature } from '../../store/helpers/resolveFeatures'
 import { getProfileBounds, type Project, type SketchProfile } from '../../types/project'
 
@@ -32,6 +36,8 @@ export interface DistortSubject extends ReshapeSubject {
   box: Box | null
   /** The one or two open lines the shapes are to follow. */
   lines: SketchProfile[]
+  /** Whether a text among them was bent before and can be put back. */
+  reshapedText: boolean
 }
 
 const outlinesOf = (features: readonly ResolvedSketchFeature[]): SketchProfile[] => (
@@ -66,6 +72,7 @@ export function distortSubject(project: Project, sourceIds: readonly string[], f
     outlines,
     box: boxOf(outlines),
     lines: lines.length <= 2 ? lines.map((line) => line.sketch.profile) : [],
+    reshapedText: shapes.some(isReshapedText),
   }
 }
 
@@ -79,4 +86,66 @@ export function checkSubject(project: Project, sourceIds: readonly string[]): Ch
       editable: hasStoredOutline(feature) && canReshape(feature),
       role: part.operation,
     })))
+}
+
+export const drawingScale = (project: Project): number => (project.meta.units === 'inch' ? INCH_SCALE : 1)
+
+/** Every visible outline of the face being drawn on; those that cannot be cut still cut others. */
+export function trimSubject(project: Project): TrimmableOutline[] {
+  return checkSubject(project, []).map(({ id, profile, editable }) => ({ id, profile, editable }))
+}
+
+export type FindKind = 'closed' | 'open' | 'circle' | 'text' | 'small'
+export const FIND_KINDS: readonly FindKind[] = ['closed', 'open', 'circle', 'text', 'small']
+
+function isCircle({ start, segments, closed }: SketchProfile): boolean {
+  const first = segments[0]
+  if (!closed || !first || (first.type !== 'circle' && first.type !== 'arc')) return false
+  const near = Math.hypot(start.x - first.center.x, start.y - first.center.y) * 1e-4
+  return segments.every((segment) => (
+    (segment.type === 'circle' || segment.type === 'arc') && Math.hypot(segment.center.x - first.center.x, segment.center.y - first.center.y) <= near
+  ))
+}
+
+/** Shapes of one kind, on one layer or all; `size` is the limit for small ones. */
+export function findShapes(project: Project, kind: FindKind, size: number, layerId: string | null): string[] {
+  return editableProjectFeatures(project).filter((feature) => {
+    if (!feature.visible || feature.kind === 'stl' || feature.operation === 'model' || (layerId && feature.layerId !== layerId)) return false
+    if (kind === 'text') return feature.kind === 'text'
+    if (feature.kind === 'text') return false
+    const outlines = featureOutlines(feature).map((part) => part.profile)
+    if (kind === 'small') {
+      const box = boxOf(outlines)
+      return !!box && Math.max(box.maxX - box.minX, box.maxY - box.minY) <= size
+    }
+    if (kind === 'circle') return outlines.every(isCircle)
+    return outlines.every((outline) => outline.closed === (kind === 'closed'))
+  }).map((feature) => feature.id)
+}
+
+export interface ShapeMeasures {
+  width: number
+  height: number
+  length: number
+  /** Area inside the closed outlines, without their openings. */
+  area: number
+}
+
+export function measureShapes(project: Project, ids: readonly string[]): ShapeMeasures | null {
+  const outlines = outlinesOf(resolveFeatureInstances(project, [...ids]).filter((feature) => feature.kind !== 'stl' && feature.operation !== 'model'))
+  const box = boxOf(outlines)
+  if (!box) return null
+  const closed = outlines.filter((outline) => outline.closed)
+  const areas = joinArea({ outlines: closed, evenOdd: true }, drawingScale(project))
+  return {
+    width: box.maxX - box.minX,
+    height: box.maxY - box.minY,
+    length: outlines.reduce((sum, outline) => sum + profilePathLength(outline), 0),
+    area: Math.abs(areas.reduce((sum, outline) => sum + enclosedArea(outline), 0)),
+  }
+}
+
+/** The outlines of the selection, locked shapes too: they are only looked at. */
+export function outlineSubject(project: Project, sourceIds: readonly string[]): SketchProfile[] {
+  return outlinesOf(resolveFeatureInstances(project, [...sourceIds]).filter((feature) => feature.kind !== 'stl' && feature.operation !== 'model'))
 }

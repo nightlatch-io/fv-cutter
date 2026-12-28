@@ -497,4 +497,6 @@ export const canvasFr: Record<keyof typeof canvasEn, string> = {
   'canvas.face.topOriginLanding': 'L’origine du dessus se retrouve ici après le retournement',
   'canvas.face.aroundTurnsBar': 'La barre tourne dans le rotatif. Cette vue est sa surface déroulée : le long de la barre et autour d’elle.',
   'canvas.around.modelBand': '{name}',
+  'canvas.featureDistribution.shiftX': 'Décaler une rangée sur deux, X',
+  'canvas.featureDistribution.shiftY': 'Décaler une colonne sur deux, Y',
 }

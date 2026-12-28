@@ -787,4 +787,13 @@ export const dialogsEs: Record<keyof typeof dialogsEn, string> = {
   'dialogs.importProject.finding.bottomSetupMapped': 'La hoja incluye geometría en la cara inferior; se asignó a una configuración inferior con volteo manual. Verifique el eje de volteo y el punto cero antes de mecanizar.',
   'dialogs.importProject.finding.otherSheetsOmitted': 'El archivo contiene {sheetCount} hojas; solo se importó "{sheetName}". Ejecute Importar proyecto de nuevo para las demás hojas.',
   'dialogs.importProject.finding.vectorWarning': '{warning}',
+  'dialogs.textTool.ligatures': 'Unir pares de letras como la fuente',
+  'dialogs.textTool.vertical': 'Letras una debajo de otra',
+  'dialogs.textTool.gapPair': 'Par de letras',
+  'dialogs.textTool.gapSize': 'Espacio extra (%)',
+  'dialogs.textTool.stretchX': 'Llenar el ancho con',
+  'dialogs.textTool.stretchY': 'Llenar el alto con',
+  'dialogs.textTool.stretch.none': 'Nada',
+  'dialogs.textTool.stretch.spacing': 'Espaciado',
+  'dialogs.textTool.stretch.letters': 'Letras estiradas',
 }

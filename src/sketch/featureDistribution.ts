@@ -31,6 +31,9 @@ export type FeatureDistributionSpec =
       columns: number
       spacingX: number
       spacingY: number
+      /** Sideways shift of every other row, and shift along Y of every other column. */
+      shiftX?: number
+      shiftY?: number
       startScale: number
       endScale: number
     }
@@ -190,8 +193,8 @@ export function planFeatureDistribution(input: FeatureDistributionPlannerInput):
         if (row === 0 && column === 0) continue
         targets.push({
           position: {
-            x: sourcePivot.x + column * spec.spacingX,
-            y: sourcePivot.y + row * spec.spacingY,
+            x: sourcePivot.x + column * spec.spacingX + (row % 2) * (spec.shiftX ?? 0),
+            y: sourcePivot.y + row * spec.spacingY + (column % 2) * (spec.shiftY ?? 0),
           },
           rotationRadians: 0,
         })

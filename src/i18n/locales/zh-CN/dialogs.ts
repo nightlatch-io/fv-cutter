@@ -837,4 +837,13 @@ export const dialogsZhCN: Record<keyof typeof dialogsEn, string> = {
   'dialogs.importProject.finding.bottomSetupMapped': '该板材包含底面几何；已映射为手动翻转分度的底面设置。加工前请确认翻转轴与零点参考。',
   'dialogs.importProject.finding.otherSheetsOmitted': '文件包含 {sheetCount} 张板材；仅导入了“{sheetName}”。请再次运行“导入项目”以导入其他板材。',
   'dialogs.importProject.finding.vectorWarning': '{warning}',
+  'dialogs.textTool.ligatures': '按字体连接字母对',
+  'dialogs.textTool.vertical': '字母竖排',
+  'dialogs.textTool.gapPair': '字母对',
+  'dialogs.textTool.gapSize': '额外间距 (%)',
+  'dialogs.textTool.stretchX': '填满宽度',
+  'dialogs.textTool.stretchY': '填满高度',
+  'dialogs.textTool.stretch.none': '不填满',
+  'dialogs.textTool.stretch.spacing': '调整间距',
+  'dialogs.textTool.stretch.letters': '拉伸字母',
 }

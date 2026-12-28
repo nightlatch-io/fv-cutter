@@ -835,4 +835,13 @@ export const dialogsEn = {
   'dialogs.importProject.finding.bottomSetupMapped': 'Sheet includes bottom-side geometry; mapped to a bottom setup with manual flip indexing. Verify flip axis and zero reference before machining.',
   'dialogs.importProject.finding.otherSheetsOmitted': 'File contains {sheetCount} sheets; imported "{sheetName}" only. Import again to bring in another sheet.',
   'dialogs.importProject.finding.vectorWarning': '{warning}',
+  'dialogs.textTool.ligatures': 'Join letter pairs as the font does',
+  'dialogs.textTool.vertical': 'Letters under each other',
+  'dialogs.textTool.gapPair': 'Letter pair',
+  'dialogs.textTool.gapSize': 'Extra space (%)',
+  'dialogs.textTool.stretchX': 'Fill the width by',
+  'dialogs.textTool.stretchY': 'Fill the height by',
+  'dialogs.textTool.stretch.none': 'Nothing',
+  'dialogs.textTool.stretch.spacing': 'Spacing',
+  'dialogs.textTool.stretch.letters': 'Stretching letters',
 } as const satisfies Record<string, string>

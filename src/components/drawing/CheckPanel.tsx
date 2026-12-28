@@ -17,13 +17,14 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/i18nContext'
 import { checkOutlines, repairOutlines, type OutlineIssue } from '../../sketch/outlineCheck'
+import { INCH_SCALE } from '../../sketch/outlineArea'
 import { applyOutlineRepair } from '../../store/helpers/outlineEdits'
 import { useProjectStore } from '../../store/projectStore'
 import { exportGeometryTolerance, formatLength } from '../../utils/units'
 import { CanvasWorkflowAction } from '../canvas/CanvasWorkflowAction'
 import { CanvasWorkflowPanel } from '../canvas/CanvasWorkflowPanel'
 import { worldToCanvas } from '../canvas/viewTransform'
-import { CloseAction, NumberField } from './DrawingFields'
+import { CheckField, CloseAction, NumberField } from './DrawingFields'
 import { DrawingOverlay } from './DrawingOverlay'
 import { panelProps, type DrawingPanelProps } from './panelTypes'
 import { checkSubject } from './toolSubject'
@@ -36,9 +37,10 @@ export function CheckPanel({ project, sourceIds, frame, panel, onClose }: Drawin
   const applyDrawingEdit = useProjectStore((state) => state.applyDrawingEdit)
   const selectFeatures = useProjectStore((state) => state.selectFeatures)
   const [maxGap, setMaxGap] = useState(units === 'inch' ? 0.02 : 0.5)
+  const [overlaps, setOverlaps] = useState(false)
   // Checking a large drawing takes a moment; let edits show first.
   const checked = useDeferredValue(project)
-  const settings = useMemo(() => ({ maxGap, tolerance: exportGeometryTolerance(units) }), [maxGap, units])
+  const settings = useMemo(() => ({ maxGap, tolerance: exportGeometryTolerance(units), scale: units === 'inch' ? INCH_SCALE : 1, overlaps }), [maxGap, units, overlaps])
   const outlines = useMemo(() => checkSubject(checked, sourceIds), [checked, sourceIds])
   const issues = useMemo(() => checkOutlines(outlines, settings), [outlines, settings])
   const names = useMemo(() => new Map(checked.features.map((feature) => [feature.id, feature.name])), [checked])
@@ -58,6 +60,7 @@ export function CheckPanel({ project, sourceIds, frame, panel, onClose }: Drawin
         actions={<CloseAction onClose={onClose} />}
       >
         <NumberField label={`${t('drawing.check.gap')} (${units === 'inch' ? 'in' : 'mm'})`} value={maxGap} min={0} onCommit={setMaxGap} />
+        <CheckField label={t('drawing.check.overlaps')} checked={overlaps} onChange={setOverlaps} />
         {issues.length === 0
           ? <p className="canvas-workflow-panel__summary" role="status">{t('drawing.check.clean')}</p>
           : (

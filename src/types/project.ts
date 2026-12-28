@@ -16,6 +16,7 @@
 
 import type { MachineDefinition } from '../engine/gcode/types'
 import type { SnapMode } from '../sketch/snapping'
+import type { Box, Envelope } from '../sketch/distort'
 
 // ============================================================
 // Core geometry primitives
@@ -367,7 +368,14 @@ export interface TextFontData {
   glyphs: Record<string, TextFontGlyph>
   /** Spacing corrections by letter pair, in font units. */
   kerning: Record<string, number>
+  /** Words the font does not draw letter by letter: joined pairs such as fi, and letters that change beside others. */
+  words?: Record<string, TextFontWordPiece[]>
+  /** The shapes `words` uses, by the font's own glyph number. */
+  forms?: Record<string, TextFontGlyph>
 }
+
+/** One shape of a word: the letters it stands for, its form, how far the pen moves, and where it sits beside the pen, in font units. */
+export type TextFontWordPiece = [letters: string, form: string, advance: number, x: number, y: number]
 
 export type TextAlign = 'left' | 'center' | 'right'
 
@@ -375,12 +383,21 @@ export interface TextLineSettings {
   align: TextAlign
   /** Distance between lines, in percent of the normal distance. */
   spacing: number
+  /** Letters stand under each other and every line becomes a column. */
+  vertical?: true
 }
+
+/** What gives when letters should reach the edges of their box: the space between them, or the letters. */
+export type TextStretch = 'spacing' | 'letters'
 
 export interface TextBoxSettings {
   /** Clear space kept inside the box edges, in project units. */
   margin: number
   verticalAlign: 'top' | 'middle' | 'bottom'
+  /** Fills the width. Absent leaves the letters as they are. */
+  stretchX?: TextStretch
+  /** Fills the height. */
+  stretchY?: TextStretch
 }
 
 export interface TextFeatureData {
@@ -394,11 +411,35 @@ export interface TextFeatureData {
   font?: TextFontData
   /** Extra space between letters, in percent of the letter height. Absent is 0. */
   letterSpacing?: number
+  /** Extra space after single letters, by their place in `text`, in percent of the letter height. */
+  gaps?: Record<string, number>
+  /** Draws every letter by itself, without the font's joined pairs. */
+  plainLetters?: true
   /** Line breaks in `text` start new lines. Absent flattens them to spaces. */
   lines?: TextLineSettings
   /** The frame is a box the run sizes and wraps itself to fit. Implies `lines`. */
   box?: TextBoxSettings
+  /** Bends and smoothing the letters went through after they were set, first one first. */
+  reshape?: TextReshape[]
 }
+
+/**
+ * A distortion kept with the text, so the text can still be retyped, moved and
+ * resized. It works on the drawing as it was when the distortion was made:
+ * `frame` is where the text's frame was then (its first, second and last corner).
+ */
+export type TextReshape = {
+  frame: [Point, Point, Point]
+  /** How far curves may be off, or for smoothing how far they may move. */
+  tolerance: number
+  /** How much wider and taller retyping has made the frame since. Absent is 1. */
+  grown?: { x: number; y: number }
+} & (
+  | { kind: 'envelope'; box: Box; envelope: Envelope }
+  /** The letters stay on their lines, so a longer text is set closer. */
+  | { kind: 'lines'; box: Box; lines: SketchProfile[] }
+  | { kind: 'smooth'; cornerAngle: number }
+)
 
 /**
  * Deep-copy a text layout.
@@ -434,8 +475,11 @@ export function cloneTextFeatureData(text: TextFeatureData | null | undefined): 
   return {
     ...text,
     ...(text.stencil ? { stencil: { ...text.stencil } } : {}),
+    ...(text.gaps ? { gaps: { ...text.gaps } } : {}),
     ...(text.lines ? { lines: { ...text.lines } } : {}),
     ...(text.box ? { box: { ...text.box } } : {}),
+    // Never changed in place, so copies may share the entries.
+    ...(text.reshape ? { reshape: [...text.reshape] } : {}),
   }
 }
 
@@ -733,6 +777,11 @@ export interface Guideline {
   /** `x` is an upright line at that X, `y` a level one at that Y, in stock coordinates. */
   axis: 'x' | 'y'
   position: number
+  /** Degrees it leans, turning counterclockwise on screen, about its point at `across` on the other axis. Absent is upright or level. */
+  tilt?: number
+  across?: number
+  /** Cannot be dragged. */
+  locked?: boolean
 }
 
 export interface FeatureFolder {
@@ -1606,7 +1655,7 @@ export interface Project {
    *  3.6 marks projects with separate stock layers / Z bands (#1406).
    *  3.7 marks projects with shaped stock (#1404).
    *  3.8 marks projects containing a tapered ball endmill (#1395). */
-  version: '1.0' | '2.0' | '2.1' | '3.0' | '3.1' | '3.2' | '3.3' | '3.4' | '3.5' | '3.6' | '3.7' | '3.8' | '3.9'
+  version: '1.0' | '2.0' | '2.1' | '3.0' | '3.1' | '3.2' | '3.3' | '3.4' | '3.5' | '3.6' | '3.7' | '3.8' | '3.9' | '3.10'
   meta: ProjectMeta
   grid: GridSettings
   stock: Stock
@@ -2449,7 +2498,9 @@ export const TAPERED_BALL_PROJECT_VERSION = '3.8'
 export const STENCIL_TEXT_PROJECT_VERSION = '3.8'
 /** Own fonts, letter spacing, several lines and text boxes. */
 export const TEXT_BLOCK_PROJECT_VERSION = '3.9'
-export const LATEST_PROJECT_VERSION = TEXT_BLOCK_PROJECT_VERSION
+/** Text that stays text after it was bent, joined letters, single letter gaps and stretched boxes. */
+export const TEXT_SHAPING_PROJECT_VERSION = '3.10'
+export const LATEST_PROJECT_VERSION = TEXT_SHAPING_PROJECT_VERSION
 export const BASE_PROJECT_VERSION = '3.3'
 
 /**

@@ -1789,7 +1789,7 @@ async function parseTxtBlockEntity(
           const kern = tv.getFloat64(25, true)
           const width = tv.getFloat64(57, true)
           chars.push({
-            char: charCode > 0 && charCode <= 0x10ffff ? String.fromCodePoint(charCode) : '',
+            char: charCode > 0 && charCode <= 0x10_ffff ? String.fromCodePoint(charCode) : '',
             adv: Number.isFinite(adv) ? adv : 0,
             originX: Number.isFinite(originX) ? originX : 0,
             kern: Number.isFinite(kern) ? kern : 0,

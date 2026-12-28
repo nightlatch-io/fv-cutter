@@ -17,9 +17,9 @@
 import { useState } from 'react'
 import { useI18n } from '../../i18n/i18nContext'
 import { activeOriginInStock, faceOffsets } from '../../store/helpers/activeFace'
-import { addGuideline, moveGuideline, removeGuideline } from '../../store/helpers/drawingLayers'
+import { addGuideline, changeGuideline, guidelineRay, moveGuideline, removeGuideline } from '../../store/helpers/drawingLayers'
 import { useProjectStore } from '../../store/projectStore'
-import { getProfileBounds, type Guideline, type Project } from '../../types/project'
+import { getProfileBounds, type Guideline, type Point, type Project } from '../../types/project'
 import { formatLength } from '../../utils/units'
 import { Icon } from '../Icon'
 import { CanvasWorkflowAction } from '../canvas/CanvasWorkflowAction'
@@ -48,14 +48,22 @@ function machinePositions(project: Project) {
 function GuidelineMark({ guide, project, frame, movable }: { guide: Guideline; project: Project; frame: CanvasFrame; movable: boolean }) {
   const [dragged, setDragged] = useState<number | null>(null)
   const applyDrawingEdit = useProjectStore((state) => state.applyDrawingEdit)
+  /** Where the guideline must cross its axis to run through the pointer. */
+  const under = (point: Point): number => {
+    if (!guide.tilt) return point[guide.axis]
+    const { direction } = guidelineRay(guide)
+    const [own, other] = guide.axis === 'x' ? [direction.x, direction.y] : [direction.y, direction.x]
+    const beside = point[guide.axis === 'x' ? 'y' : 'x'] - (guide.across ?? 0)
+    return point[guide.axis] - (Math.abs(other) > 1e-6 ? (own / other) * beside : 0)
+  }
   const drag = useOverlayDrag(frame, {
-    onMove: (point) => setDragged(point[guide.axis]),
+    onMove: (point) => setDragged(under(point)),
     onEnd: (point) => {
       setDragged(null)
       const { read, write } = machinePositions(project)
       // Dropped on a round number, as shown while dragging.
       const step = 10 ** Math.floor(Math.log10(2 * frame.ratio / frame.vt.scale))
-      const position = write(guide, Math.round(read(guide, point[guide.axis]) / step) * step)
+      const position = write(guide, Math.round(read(guide, under(point)) / step) * step)
       applyDrawingEdit((current) => moveGuideline(current, guide.id, position))
     },
     onCancel: () => setDragged(null),
@@ -63,7 +71,13 @@ function GuidelineMark({ guide, project, frame, movable }: { guide: Guideline; p
   const position = dragged ?? guide.position
   const { cx, cy } = worldToCanvas(guide.axis === 'x' ? { x: position, y: 0 } : { x: 0, y: position }, frame.vt)
   const { width, height } = frame.size
-  const line = guide.axis === 'x' ? { x1: cx, x2: cx, y1: 0, y2: height } : { x1: 0, x2: width, y1: cy, y2: cy }
+  const line = (() => {
+    if (!guide.tilt) return guide.axis === 'x' ? { x1: cx, x2: cx, y1: 0, y2: height } : { x1: 0, x2: width, y1: cy, y2: cy }
+    const { at, direction } = guidelineRay({ ...guide, position })
+    const middle = worldToCanvas(at, frame.vt)
+    const reach = width + height + Math.hypot(middle.cx - width / 2, middle.cy - height / 2)
+    return { x1: middle.cx - direction.x * reach, y1: middle.cy - direction.y * reach, x2: middle.cx + direction.x * reach, y2: middle.cy + direction.y * reach }
+  })()
   const text = formatLength(machinePositions(project).read(guide, position), project.meta.units, { maximumFractionDigits: 2 })
   return (
     <g className={`drawing-overlay__guide ${movable ? 'drawing-overlay__guide--movable' : ''} drawing-overlay__guide--${guide.axis}`} data-guideline={guide.id} {...(movable ? drag : {})}>
@@ -88,7 +102,7 @@ export function GuidelineLayer({ project, frame, movable }: { project: Project; 
   if (guides.length === 0) return null
   return (
     <DrawingOverlay frame={frame}>
-      {guides.map((guide) => <GuidelineMark key={guide.id} guide={guide} project={project} frame={frame} movable={movable} />)}
+      {guides.map((guide) => <GuidelineMark key={guide.id} guide={guide} project={project} frame={frame} movable={movable && !guide.locked} />)}
     </DrawingOverlay>
   )
 }
@@ -99,9 +113,11 @@ export function GuidelinesPanel({ project, panel, onClose }: DrawingPanelProps) 
   const guides = project.guidelines ?? []
   const { read, write } = machinePositions(project)
 
+  const { minX, maxX, minY, maxY } = getProfileBounds(project.stock.profile)
+  const middle = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 }
+
   function add(axis: Guideline['axis']) {
-    const { minX, maxX, minY, maxY } = getProfileBounds(project.stock.profile)
-    applyDrawingEdit((current) => addGuideline(current, axis, axis === 'x' ? (minX + maxX) / 2 : (minY + maxY) / 2))
+    applyDrawingEdit((current) => addGuideline(current, axis, middle[axis]))
   }
 
   return (
@@ -117,6 +133,16 @@ export function GuidelinesPanel({ project, panel, onClose }: DrawingPanelProps) 
             value={read(guide, guide.position)}
             onCommit={(value) => applyDrawingEdit((current) => moveGuideline(current, guide.id, write(guide, value)))}
           />
+          <NumberField
+            label={t('drawing.guides.tilt')}
+            value={guide.tilt ?? 0}
+            min={-90}
+            max={90}
+            onCommit={(tilt) => applyDrawingEdit((current) => changeGuideline(current, guide.id, { tilt, across: guide.across ?? middle[guide.axis === 'x' ? 'y' : 'x'] }))}
+          />
+          <button type="button" className="drawing-panel__icon" aria-pressed={!!guide.locked} aria-label={t('drawing.guides.lock')} title={t('drawing.guides.lock')} onClick={() => applyDrawingEdit((current) => changeGuideline(current, guide.id, { locked: !guide.locked }))}>
+            <Icon id="lock" size={16} />
+          </button>
           <button type="button" className="drawing-panel__icon" aria-label={t('drawing.guides.remove')} title={t('drawing.guides.remove')} onClick={() => applyDrawingEdit((current) => removeGuideline(current, guide.id))}>
             <Icon id="trash" size={16} />
           </button>

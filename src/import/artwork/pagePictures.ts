@@ -24,7 +24,7 @@ import { heightImageFromPixels, heightImageLength, type HeightImage } from '../h
 import { suggestTrace, tracedShapes, type TracedOutline, type TraceUse } from '../trace/traceImage'
 import { cropPicture, tracePicture, type CropArea } from '../trace/tracePicture'
 import { clipArea, isClipped, type ArtworkPicture } from './artwork'
-import { cutArea, cutLine } from './clipOutlines'
+import { cutArea, cutLine } from '../../sketch/outlineArea'
 
 /** The width a picture has on its page. */
 export function pictureWidth({ matrix }: ArtworkPicture, units: Units): number {

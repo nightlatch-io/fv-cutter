@@ -17,9 +17,10 @@
 import { parseFontJson } from './fontData'
 import { cleanOutlineContour } from './outlineContours'
 import { stencilBridgedContours, type StencilPart } from './stencilBridges'
-import { fontGlyph, fontKerning, type UnitContour, type UnitGlyph } from './fontGlyphs'
-import { joinOverlappingLetters, layoutTextBlock, type BlockLetters } from './textBlock'
+import { fontGlyph, fontKerning, fontWord, type UnitContour, type UnitGlyph } from './fontGlyphs'
+import { joinOverlappingLetters, layoutTextBlock, linesFromBox, type BlockLetters } from './textBlock'
 import { DEFAULT_TEXT_LINES, normalizeTextString, textBlockFields, textBlockKey, usesTextBlock, type TextBlockFields } from './textSettings'
+import { applyTextReshapes } from './textReshape'
 import { arcBaseline, bendShapesToBaseline, pathBaseline, type BendResult, type TextTemplateBounds } from './baseline'
 import helvetikerRegular from 'three/examples/fonts/helvetiker_regular.typeface.json'
 import helvetikerBold from 'three/examples/fonts/helvetiker_bold.typeface.json'
@@ -44,6 +45,7 @@ import {
   type TextFeatureData,
   type TextFontStyle,
   type TextLayout,
+  type TextReshape,
   type TextStencilSettings,
 } from '../types/project'
 import { clonePoint, cloneProfile, transformProfile, translateProfile } from '../geometry/profile'
@@ -61,6 +63,8 @@ export interface TextToolConfig {
   stencil?: TextStencilSettings | null
   font?: TextBlockFields['font'] | null
   letterSpacing?: number
+  gaps?: TextBlockFields['gaps'] | null
+  plainLetters?: true
   lines?: TextBlockFields['lines'] | null
   /** Ignores `size` and `layout`: the letters take the height that fills `boxSize`. */
   box?: TextBlockFields['box'] | null
@@ -566,8 +570,12 @@ function builtInUnitGlyph(char: string, font: TextFontDefinition): UnitGlyph {
 function blockLetters(config: TextToolConfig): BlockLetters {
   const extraSpacing = (config.letterSpacing ?? 0) / 100
   const { font } = config
+  const gap = config.gaps ? (place: number) => (config.gaps![place] ?? 0) / 100 : undefined
   if (font) {
     return {
+      gap,
+      // Joined letters cannot be moved apart.
+      ...(font.words && !config.plainLetters && !extraSpacing ? { word: (word: string) => fontWord(font, config.style, word) } : {}),
       glyph: (char) => fontGlyph(font, config.style, char),
       kerning: (left, right) => fontKerning(font, left, right),
       letterSpacing: extraSpacing,
@@ -575,6 +583,7 @@ function blockLetters(config: TextToolConfig): BlockLetters {
   }
   const definition = fontDefinitionFor(config.fontId, config.style)
   return {
+    gap,
     glyph: (char) => builtInUnitGlyph(char, definition),
     kerning: () => 0,
     letterSpacing: LETTER_SPACING_RATIO * (definition.widthScale ?? 1) + extraSpacing,
@@ -636,6 +645,19 @@ function buildBlockTemplate(config: TextToolConfig): TextTemplate {
       : null,
     letterSize,
   }
+}
+
+/** The text of a box as lines of a fixed size, the way the box draws it. Null when it is not in a box. */
+export function unboxedText(text: TextFeatureData, operation: FeatureOperation, boxSize: { width: number; height: number }): TextFeatureData | null {
+  if (!text.box) return null
+  const lines = text.lines ?? DEFAULT_TEXT_LINES
+  const fixed = linesFromBox({
+    text: normalizeTextString(text.text, true) || DEFAULT_TEXT, size: text.size, lines, box: { ...text.box, ...boxSize },
+  }, blockLetters(textRunConfig(text, operation)))
+  if (!fixed) return null
+  const { box, gaps, ...rest } = text
+  void box
+  return { ...rest, ...fixed, lines, ...(gaps && [...fixed.text].length === [...text.text].length ? { gaps } : {}) }
 }
 
 function buildTextTemplate(config: TextToolConfig): TextTemplate {
@@ -946,7 +968,11 @@ function frameSize(vertices: Point[]): { width: number; height: number } {
 
 /** The measurements of a placed run's frame, or null when it is not a rectangle. */
 export function textFrameSize(feature: SketchFeature): { width: number; height: number } | null {
-  const vertices = profileVertices(feature.sketch.profile)
+  return textFrameSizeOf(feature.sketch.profile)
+}
+
+export function textFrameSizeOf(profile: SketchProfile): { width: number; height: number } | null {
+  const vertices = profileVertices(profile)
   return vertices.length < 4 ? null : frameSize(vertices)
 }
 
@@ -1096,11 +1122,25 @@ export function resolveTextFeatureShapes(feature: SketchFeature): GeneratedTextS
     x: { x: xAxis.x / template.bounds.width, y: xAxis.y / template.bounds.width },
     y: { x: yAxis.x / template.bounds.height, y: yAxis.y / template.bounds.height },
   })
-  return shapes.map((shape) => ({
-    ...shape,
-    operation: shape.operation,
-    profile: transformProfile(shape.profile, mapPoint),
-  }))
+  const drawn = shapes.map((shape) => ({ ...shape, profile: transformProfile(shape.profile, mapPoint) }))
+  return feature.text.reshape?.length ? reshapedShapes(drawn, config, feature.text.reshape, frameVertices) : drawn
+}
+
+const RESHAPE_CACHE_LIMIT = 32
+const reshapedCache = new Map<string, GeneratedTextShape[]>()
+
+/** Bending every letter takes a while and the drawing asks for it on every frame, so the last few are kept. */
+function reshapedShapes(drawn: GeneratedTextShape[], config: TextToolConfig, reshapes: readonly TextReshape[], frame: Point[]): GeneratedTextShape[] {
+  const { stencil } = config
+  const key = JSON.stringify([templateCacheKey(config), stencil ?? null, frame, reshapes])
+  let shapes = reshapedCache.get(key)
+  if (!shapes) {
+    const profiles = applyTextReshapes(drawn.map((shape) => shape.profile), reshapes, frame)
+    shapes = drawn.map((shape, index) => ({ ...shape, profile: profiles[index] }))
+    if (reshapedCache.size >= RESHAPE_CACHE_LIMIT) reshapedCache.delete(reshapedCache.keys().next().value!)
+    reshapedCache.set(key, shapes)
+  }
+  return shapes.map((shape) => ({ ...shape, profile: cloneProfile(shape.profile) }))
 }
 
 export function getFeatureGeometryProfiles(feature: SketchFeature): SketchProfile[] {

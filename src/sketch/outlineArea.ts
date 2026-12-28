@@ -16,13 +16,15 @@
 
 
 /**
- * Cuts outlines along a mask and keeps their curves. The areas are compared as
- * fine polygons; every edge of the result is then traced back to the line or
- * curve it came from, so a cut shape is made of pieces of the drawn ones.
+ * Cuts, joins and cleans the areas inside outlines and keeps their curves. The
+ * areas are compared as fine polygons; every edge of the result is then traced
+ * back to the line, arc or curve it came from, so a cut shape is made of
+ * pieces of the drawn ones.
  */
 
 import ClipperLib from 'clipper-lib'
-import type { Point, Segment, SketchProfile } from '../../types/project'
+import type { Point, Segment, SketchProfile } from '../types/project'
+import { pointOnSegment, segmentPart, stepsFor } from './segmentParts'
 
 /** Outlines enclosing an area; `evenOdd` says how overlapping ones count. */
 export interface OutlineArea {
@@ -32,77 +34,52 @@ export interface OutlineArea {
 
 interface IntPoint { X: number; Y: number }
 
-/** Whole numbers in a point; ten times finer than what counts as the same place. */
+/**
+ * The scale of the drawing: 1 for points and millimetres. The numbers below are
+ * for that scale, and are divided or multiplied by it for others.
+ */
+export const INCH_SCALE = 1 / 25.4
+
+/** Whole numbers in a unit; ten times finer than what counts as the same place. */
 const GRID = 2000
-/** Points; how far a polygon may run beside its curve. */
+/** How far a polygon may run beside its curve. */
 const FLATNESS = 0.004
-const MAX_STEPS = 200
-/** Points; a cut that takes off less than this along an outline is only the two touching. */
+/** A cut that takes off less than this along an outline is only the two touching. */
 const TOUCH = 0.02
 
 type Source = { from: Point; segment: Segment; corners: IntPoint[] }
 interface Place { source: number; step: number }
 
 const { Clipper, Paths, PolyTree, PolyType, ClipType, PolyFillType } = ClipperLib
-const toGrid = ({ x, y }: Point): IntPoint => ({ X: Math.round(x * GRID), Y: Math.round(y * GRID) })
 const keyOf = ({ X, Y }: IntPoint): string => `${X},${Y}`
 const fillType = (evenOdd: boolean): number => (evenOdd ? PolyFillType.pftEvenOdd : PolyFillType.pftNonZero)
-
-function onCurve(from: Point, segment: Segment, t: number): Point {
-  if (segment.type !== 'bezier') return { x: from.x + (segment.to.x - from.x) * t, y: from.y + (segment.to.y - from.y) * t }
-  const { control1, control2, to } = segment
-  const u = 1 - t
-  const [a, b, c, d] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
-  return {
-    x: a * from.x + b * control1.x + c * control2.x + d * to.x,
-    y: a * from.y + b * control1.y + c * control2.y + d * to.y,
-  }
-}
-
-function stepsOf(from: Point, segment: Segment): number {
-  if (segment.type !== 'bezier') return 1
-  const { control1, control2, to } = segment
-  const bend = Math.max(
-    Math.hypot(from.x - 2 * control1.x + control2.x, from.y - 2 * control1.y + control2.y),
-    Math.hypot(control1.x - 2 * control2.x + to.x, control1.y - 2 * control2.y + to.y),
-  )
-  return Math.min(MAX_STEPS, Math.max(2, Math.ceil(Math.sqrt((0.75 * bend) / FLATNESS))))
-}
-
-/** The part of a segment between two of its places, in either direction. */
-function part(from: Point, segment: Segment, t0: number, t1: number, start: Point, end: Point): Segment {
-  if (segment.type !== 'bezier') return { type: 'line', to: end }
-  const slope = (t: number): Point => {
-    const u = 1 - t
-    const { control1, control2, to } = segment
-    const d = (a: number, b: number, c: number, e: number): number => 3 * (u * u * (b - a) + 2 * u * t * (c - b) + t * t * (e - c))
-    return { x: d(from.x, control1.x, control2.x, to.x), y: d(from.y, control1.y, control2.y, to.y) }
-  }
-  const [out, into] = [slope(t0), slope(t1)]
-  const third = (t1 - t0) / 3
-  return {
-    type: 'bezier',
-    control1: { x: start.x + out.x * third, y: start.y + out.y * third },
-    control2: { x: end.x - into.x * third, y: end.y - into.y * third },
-    to: end,
-  }
-}
 
 /** Remembers which segment every polygon edge came from. */
 class Origins {
   private readonly sources: Source[] = []
   private readonly places = new Map<string, Place[]>()
   private readonly exact = new Map<string, Point>()
+  readonly grid: number
+  private readonly flatness: number
+
+  constructor(scale: number) {
+    this.grid = GRID / scale
+    this.flatness = FLATNESS * scale
+  }
+
+  private toGrid({ x, y }: Point): IntPoint {
+    return { X: Math.round(x * this.grid), Y: Math.round(y * this.grid) }
+  }
 
   polygons(outlines: readonly SketchProfile[], closed: boolean): IntPoint[][] {
     return outlines.map((outline) => {
-      const path: IntPoint[] = [toGrid(outline.start)]
+      const path: IntPoint[] = [this.toGrid(outline.start)]
       let from = outline.start
       const add = (segment: Segment): void => {
-        const steps = stepsOf(from, segment)
+        const steps = stepsFor(from, segment, this.flatness)
         const source: Source = { from, segment, corners: [] }
         for (let step = 0; step <= steps; step += 1) {
-          const point = toGrid(step === steps ? segment.to : onCurve(from, segment, step / steps))
+          const point = this.toGrid(step === steps ? segment.to : pointOnSegment(from, segment, step / steps))
           source.corners.push(point)
           const key = keyOf(point)
           const places = this.places.get(key)
@@ -122,7 +99,7 @@ class Origins {
   }
 
   private at(point: IntPoint): Point {
-    return this.exact.get(keyOf(point)) ?? { x: point.X / GRID, y: point.Y / GRID }
+    return this.exact.get(keyOf(point)) ?? { x: point.X / this.grid, y: point.Y / this.grid }
   }
 
   /** Where on a source's polygon the point is: a step, or in between two. Null when it is not on that edge. */
@@ -185,59 +162,74 @@ class Origins {
       if (run.source === null) return { type: 'line', to: end }
       const { from, segment, corners } = this.sources[run.source]
       const steps = corners.length - 1
-      return part(from, segment, run.from / steps, run.to / steps, start, end)
+      return segmentPart(from, segment, run.from / steps, run.to / steps, start, end)
     })
     return { start: this.at(runs[0].start), segments, closed }
   }
 }
 
-function extent(paths: readonly IntPoint[][], closed: boolean): { area: number; length: number } {
+/** Paths measured in the drawing's units. */
+function extent(paths: readonly IntPoint[][], closed: boolean, grid: number): { area: number; length: number } {
   return {
-    area: closed ? Math.abs(paths.reduce((sum, path) => sum + Clipper.Area(path), 0)) / (GRID * GRID) : 0,
+    area: closed ? Math.abs(paths.reduce((sum, path) => sum + Clipper.Area(path), 0)) / (grid * grid) : 0,
     length: paths.reduce((sum, path) => sum + path.reduce((total, point, i) => {
       const next = path[i + 1] ?? (closed ? path[0] : point)
       return total + Math.hypot(next.X - point.X, next.Y - point.Y)
-    }, 0), 0) / GRID,
+    }, 0), 0) / grid,
   }
 }
 
-function clipClosed(type: number, subject: IntPoint[][], subjectFill: number, clip: IntPoint[][], clipFill: number): IntPoint[][] {
+function combine(type: number, subject: IntPoint[][], subjectFill: number, clip: IntPoint[][], clipFill: number): IntPoint[][] {
   const clipper = new Clipper()
+  // Loops that only touch at a point are shapes of their own.
+  clipper.StrictlySimple = true
   clipper.AddPaths(subject, PolyType.ptSubject, true)
-  clipper.AddPaths(clip, PolyType.ptClip, true)
+  if (clip.length > 0) clipper.AddPaths(clip, PolyType.ptClip, true)
   const solution = new Paths()
   clipper.Execute(type, solution, subjectFill, clipFill)
   return solution
 }
 
-/** What of a filled shape lies inside the mask. A shape the mask does not touch comes back as it is. */
-export function cutArea(shape: OutlineArea, mask: OutlineArea): readonly SketchProfile[] {
-  const origins = new Origins()
+/** Everything but the slivers left where two outlines only touch. */
+function rebuild(origins: Origins, paths: readonly IntPoint[][], touch: number): SketchProfile[] {
+  return paths.filter((path) => {
+    const { area, length } = extent([path], true, origins.grid)
+    return area > (length * touch) / 2
+  }).flatMap((path) => origins.outline(path, true) ?? [])
+}
+
+/** What of a filled shape lies inside the mask, or outside it. A shape that loses nothing comes back as it is. */
+export function cutArea(shape: OutlineArea, mask: OutlineArea, scale = 1, keep: 'inside' | 'outside' = 'inside'): readonly SketchProfile[] {
+  const origins = new Origins(scale)
   const subject = origins.polygons(shape.outlines, true)
   const clip = origins.polygons(mask.outlines, true)
   const fills = [fillType(shape.evenOdd), fillType(mask.evenOdd)] as const
-  const lost = extent(clipClosed(ClipType.ctDifference, subject, fills[0], clip, fills[1]), true)
-  if (lost.area <= lost.length * TOUCH) return shape.outlines
-  return clipClosed(ClipType.ctIntersection, subject, fills[0], clip, fills[1])
-    .filter((path) => {
-      const { area, length } = extent([path], true)
-      return area > length * TOUCH / 2
-    })
-    .flatMap((path) => origins.outline(path, true) ?? [])
+  const [kept, taken] = keep === 'inside' ? [ClipType.ctIntersection, ClipType.ctDifference] : [ClipType.ctDifference, ClipType.ctIntersection]
+  const lost = extent(combine(taken, subject, fills[0], clip, fills[1]), true, origins.grid)
+  if (lost.area <= lost.length * TOUCH * scale) return shape.outlines
+  return rebuild(origins, combine(kept, subject, fills[0], clip, fills[1]), TOUCH * scale)
 }
 
-/** What of a drawn line lies inside the mask, as lines that end where the mask does. */
-export function cutLine(line: SketchProfile, mask: OutlineArea): readonly SketchProfile[] {
-  const origins = new Origins()
+/** The edge of everything the outlines cover together, without the parts of them that run inside it. */
+export function joinArea(area: OutlineArea, scale = 1): SketchProfile[] {
+  const origins = new Origins(scale)
+  const fill = fillType(area.evenOdd)
+  return rebuild(origins, combine(ClipType.ctUnion, origins.polygons(area.outlines, true), fill, [], fill), TOUCH * scale)
+}
+
+/** What of a drawn line lies inside the mask, or outside it, as lines that end where the mask does. */
+export function cutLine(line: SketchProfile, mask: OutlineArea, scale = 1, keep: 'inside' | 'outside' = 'inside'): readonly SketchProfile[] {
+  const origins = new Origins(scale)
+  const { grid } = origins
   const [subject] = origins.polygons([line], line.closed)
   const clip = origins.polygons(mask.outlines, true)
   const clipper = new Clipper()
   clipper.AddPaths([subject], PolyType.ptSubject, false)
   clipper.AddPaths(clip, PolyType.ptClip, true)
   const tree = new PolyTree()
-  clipper.Execute(ClipType.ctIntersection, tree, PolyFillType.pftNonZero, fillType(mask.evenOdd))
+  clipper.Execute(keep === 'inside' ? ClipType.ctIntersection : ClipType.ctDifference, tree, PolyFillType.pftNonZero, fillType(mask.evenOdd))
   const kept = (tree.Childs?.() ?? tree.m_Childs ?? []).map((node) => node.Contour()).filter((path) => path.length > 1)
-  if (extent([subject], false).length - extent(kept, false).length <= TOUCH) return [line]
+  if (extent([subject], false, grid).length - extent(kept, false, grid).length <= TOUCH * scale) return [line]
   // A closed line is cut open where it starts as well; those two ends belong together.
   const start = keyOf(subject[0])
   const first = kept.findIndex((path) => keyOf(path[0]) === start)
@@ -246,5 +238,5 @@ export function cutLine(line: SketchProfile, mask: OutlineArea): readonly Sketch
     kept[last] = [...kept[last], ...kept[first].slice(1)]
     kept.splice(first, 1)
   }
-  return kept.filter((path) => extent([path], false).length > TOUCH).flatMap((path) => origins.outline(path, false) ?? [])
+  return kept.filter((path) => extent([path], false, grid).length > TOUCH * scale).flatMap((path) => origins.outline(path, false) ?? [])
 }

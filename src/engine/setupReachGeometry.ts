@@ -54,7 +54,7 @@ export function featureReachFootprint(feature: SketchFeature, cutterRadius: numb
     for (const profile of profiles.filter((entry) => !entry.closed)) {
       const stroke = new ClipperLib.ClipperOffset()
       stroke.ArcTolerance = 1
-      stroke.AddPaths([toClipperPath(flattenProfileWithin(profile, CURVE_ERROR), DEFAULT_CLIPPER_SCALE)], ClipperLib.JoinType.jtRound, (ClipperLib.EndType as unknown as { etOpenRound: number }).etOpenRound)
+      stroke.AddPaths([toClipperPath(flattenProfileWithin(profile, CURVE_ERROR), DEFAULT_CLIPPER_SCALE)], ClipperLib.JoinType.jtRound, (ClipperLib.EndType as unknown as { etOpenRound: number; etOpenButt: number }).etOpenRound)
       const result = new ClipperLib.Paths()
       stroke.Execute(result, Math.floor((cutterRadius - ERROR_RESERVE) * DEFAULT_CLIPPER_SCALE))
       for (const path of result) footprint.push(path)

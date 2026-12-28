@@ -167,7 +167,15 @@ const limits = { maxGap: 0.5, tolerance: 0.01 }
   const at = findCrossing(bow)!
   near(at.x, 5, 1e-9, 'a bow tie crosses in the middle')
   const [issue] = checkOutlines([outline('bow', bow)], limits)
-  assert(issue.kind === 'crossing' && !issue.fixable, 'reported, not repaired')
+  assert(issue.kind === 'crossing' && issue.fixable, 'a closed outline that crosses itself can be repaired')
+  const { changed, added } = repairOutlines([outline('bow', bow)], [issue], limits)
+  const parts = [changed.get('bow')!, ...added.get('bow')!.map(({ profile }) => profile)]
+  assert(parts.length === 2 && parts.every((part) => part.closed && findCrossing(part) === null), 'it becomes two clean halves')
+  assert(added.get('bow')!.every(({ hole }) => !hole), 'neither is an opening')
+  const loop = line(p(0, 0), p(10, 10), p(10, 0), p(0, 10))
+  assert(checkOutlines([outline('loop', loop)], limits).filter((entry) => entry.kind === 'crossing').every((entry) => !entry.fixable), 'a line may cross itself on purpose')
+  const crossed = checkOutlines([outline('a', rectProfile(0, 0, 10, 10)), outline('b', rectProfile(5, 5, 10, 10)), outline('c', rectProfile(40, 0, 5, 5))], { ...limits, overlaps: true })
+  assert(crossed.length === 1 && crossed[0].kind === 'overlap' && crossed[0].ids.join() === 'a,b', 'outlines that cross each other are named once')
   assert(findCrossing(circleProfile(0, 0, 5)) === null, 'a circle does not cross itself')
 }
 {

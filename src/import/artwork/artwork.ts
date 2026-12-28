@@ -24,7 +24,7 @@ import { getProfileBounds, type Point, type Segment, type SketchProfile } from '
 import { convertLength, type Units } from '../../utils/units'
 import { isProfileDegenerate, transformProfile, type AffineMatrix2D } from '../normalize'
 import type { ImportedShape, ImportSourceType } from '../types'
-import { cutArea, cutLine, type OutlineArea } from './clipOutlines'
+import { cutArea, cutLine, type OutlineArea } from '../../sketch/outlineArea'
 
 /** What the file holds that the import leaves out or changes; the dialog words these. */
 export type ArtworkNote = 'pictures' | 'masks' | 'text-missing' | 'font-replaced' | 'unknown-commands'

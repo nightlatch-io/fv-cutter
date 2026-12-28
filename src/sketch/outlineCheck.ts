@@ -16,12 +16,15 @@
 
 /**
  * Finds outlines that would cut badly or not at all: gaps, outlines that cross
- * themselves, doubles that would be cut twice, and leftover specks. Everything
- * but a crossing can be repaired without a decision from the user.
+ * themselves or each other, doubles that would be cut twice, and leftover
+ * specks. All but open lines and lines that cross can be repaired without a
+ * decision from the user.
  */
 
 import { getProfileBounds, sampleProfilePoints, type Point, type Segment, type SketchProfile } from '../types/project'
 import { reverseOpenProfile } from '../store/helpers/profileEdit'
+import { joinArea } from './outlineArea'
+import { enclosedArea } from './segmentParts'
 
 export interface CheckedOutline {
   id: string
@@ -32,7 +35,7 @@ export interface CheckedOutline {
   role: string
 }
 
-export type OutlineIssueKind = 'gap' | 'open' | 'crossing' | 'double' | 'speck'
+export type OutlineIssueKind = 'gap' | 'open' | 'crossing' | 'overlap' | 'double' | 'speck'
 
 export interface OutlineIssue {
   kind: OutlineIssueKind
@@ -49,6 +52,8 @@ export interface OutlineRepair {
   changed: Map<string, SketchProfile>
   /** An outline that is gone and the one that took its place. */
   removed: Map<string, string | null>
+  /** Further outlines an outline came apart into; `hole` when it is an opening in the first. */
+  added: Map<string, { profile: SketchProfile; hole: boolean }[]>
 }
 
 /** Ends this close already touch as far as the machine is concerned. */
@@ -68,10 +73,47 @@ function crossingOf(a: Point, b: Point, c: Point, d: Point): Point | null {
   return t > inside && t < 1 - inside && u > inside && u < 1 - inside ? { x: a.x + rx * t, y: a.y + ry * t } : null
 }
 
+interface Edge {
+  from: Point
+  to: Point
+  minX: number
+  maxX: number
+  owner: number
+}
+
+function edgesOf(points: readonly Point[], owner = 0): Edge[] {
+  return points.slice(1).map((to, i) => ({ from: points[i], to, minX: Math.min(points[i].x, to.x), maxX: Math.max(points[i].x, to.x), owner }))
+}
+
+/** Pairs of outlines that cross each other, with one place for each. */
+function findOverlaps(outlines: readonly CheckedOutline[]): OutlineIssue[] {
+  const boxes = outlines.map(({ profile }) => getProfileBounds(profile))
+  const near = outlines.map((_, i) => boxes.some((box, j) => (
+    i !== j && box.minX < boxes[i].maxX && box.maxX > boxes[i].minX && box.minY < boxes[i].maxY && box.maxY > boxes[i].minY
+  )))
+  const edges = outlines.flatMap(({ profile }, i) => (near[i] ? edgesOf(sampleProfilePoints(profile, 24), i) : [])).sort((a, b) => a.minX - b.minX)
+  const found = new Set<number>()
+  const issues: OutlineIssue[] = []
+  let active: Edge[] = []
+  for (const edge of edges) {
+    active = active.filter((other) => other.maxX >= edge.minX)
+    for (const other of active) {
+      if (other.owner === edge.owner || outlines[other.owner].id === outlines[edge.owner].id) continue
+      const [first, second] = [Math.min(other.owner, edge.owner), Math.max(other.owner, edge.owner)]
+      const pair = first * outlines.length + second
+      if (found.has(pair)) continue
+      const at = crossingOf(edge.from, edge.to, other.from, other.to)
+      if (!at) continue
+      found.add(pair)
+      issues.push({ kind: 'overlap', ids: [outlines[first].id, outlines[second].id], at, fixable: false })
+    }
+    active.push(edge)
+  }
+  return issues
+}
+
 export function findCrossing(profile: SketchProfile): Point | null {
-  const points = sampleProfilePoints(profile, 24)
-  const edges = points.slice(1).map((to, i) => ({ from: points[i], to, minX: Math.min(points[i].x, to.x), maxX: Math.max(points[i].x, to.x) }))
-    .sort((a, b) => a.minX - b.minX)
+  const edges = edgesOf(sampleProfilePoints(profile, 24)).sort((a, b) => a.minX - b.minX)
   let active: typeof edges = []
   for (const edge of edges) {
     active = active.filter((other) => other.maxX >= edge.minX)
@@ -191,6 +233,10 @@ export interface CheckSettings {
   maxGap: number
   /** Doubles and specks are judged with this. */
   tolerance: number
+  /** Size of a millimetre in the drawing's units. Absent is 1. */
+  scale?: number
+  /** Also names outlines that cross each other, which is often meant. */
+  overlaps?: boolean
 }
 
 export function checkOutlines(outlines: readonly CheckedOutline[], settings: CheckSettings): OutlineIssue[] {
@@ -216,8 +262,9 @@ export function checkOutlines(outlines: readonly CheckedOutline[], settings: Che
     const speck = hasSpeck(profile, settings.tolerance)
     if (speck) issues.push({ kind: 'speck', ids: [id], at: speck, fixable: true })
     const crossing = findCrossing(profile)
-    if (crossing) issues.push({ kind: 'crossing', ids: [id], at: crossing, fixable: false })
+    if (crossing) issues.push({ kind: 'crossing', ids: [id], at: crossing, fixable: profile.closed })
   }
+  if (settings.overlaps) issues.push(...findOverlaps(outlines.filter(({ id }) => !doubled.has(id))))
   return issues
 }
 
@@ -236,11 +283,19 @@ function closeOutline(profile: SketchProfile): SketchProfile {
   return { ...profile, segments, closed: true }
 }
 
+/** The outlines of a cut or joined area, the largest first. Openings run the other way round. */
+export function sortPieces(outlines: readonly SketchProfile[]): { profile: SketchProfile; hole: boolean }[] {
+  const pieces = outlines.map((profile) => ({ profile, area: profile.closed ? enclosedArea(profile) : 0 }))
+    .sort((a, b) => Math.abs(b.area) - Math.abs(a.area))
+  return pieces.map(({ profile, area }) => ({ profile, hole: area * pieces[0].area < 0 }))
+}
+
 /** Repairs the given issues, which must come from `checkOutlines` on the same outlines. */
 export function repairOutlines(outlines: readonly CheckedOutline[], issues: readonly OutlineIssue[], settings: CheckSettings): OutlineRepair {
   const profiles = new Map(outlines.map(({ id, profile }) => [id, profile]))
   const changed = new Map<string, SketchProfile>()
   const removed = new Map<string, string | null>()
+  const added: OutlineRepair['added'] = new Map()
   const change = (id: string, profile: SketchProfile): void => {
     profiles.set(id, profile)
     changed.set(id, profile)
@@ -272,5 +327,16 @@ export function repairOutlines(outlines: readonly CheckedOutline[], issues: read
     changed.delete(second)
     removed.set(second, first)
   }
-  return { changed, removed }
+  // After the gaps: an outline that was just closed may cross itself too.
+  for (const issue of issues) {
+    if (issue.kind !== 'crossing') continue
+    const id = current(issue.ids[0])
+    const profile = profiles.get(id)!
+    if (!profile.closed || added.has(id)) continue
+    const [first, ...others] = sortPieces(joinArea({ outlines: [profile], evenOdd: false }, settings.scale ?? 1))
+    if (!first) continue
+    change(id, first.profile)
+    if (others.length > 0) added.set(id, others)
+  }
+  return { changed, removed, added }
 }

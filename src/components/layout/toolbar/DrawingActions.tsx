@@ -19,7 +19,7 @@ import { DRAWING_MENU, useCanReshapeSelection } from '../../drawing/drawingMenu'
 import { useDrawingToolStore } from '../../drawing/drawingToolStore'
 import { ToolbarPopoverMenu } from './ToolbarPopoverMenu'
 
-/** Layers, guidelines, distort, smooth and the outline checker. */
+/** The tools that work on drawn outlines, with layers and guidelines. */
 export function DrawingActions({ tooltipSide }: { tooltipSide?: 'bottom' | 'right' }) {
   const { t } = useI18n()
   const canReshape = useCanReshapeSelection()

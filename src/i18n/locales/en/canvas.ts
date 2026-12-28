@@ -557,4 +557,6 @@ export const canvasEn = {
 
   // ── The Around sheet's model bands (issue #1015 slice K) ──
   'canvas.around.modelBand': '{name}',
+  'canvas.featureDistribution.shiftX': 'Shift every other row, X',
+  'canvas.featureDistribution.shiftY': 'Shift every other column, Y',
 } as const satisfies Record<string, string>

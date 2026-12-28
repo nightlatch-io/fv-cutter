@@ -43,6 +43,7 @@ import { isToolNumber } from '../../toolNumbers'
 import { invalidToolPresetField } from '../../toolPresets'
 import { normalizeTextFontId, normalizeTextStencil } from '../../text'
 import { normalizeTextBlock, normalizeTextString, usesTextBlock } from '../../text/textSettings'
+import { normalizeTextReshapes } from '../../text/textReshape'
 import { idNumericSuffix } from './ids'
 import { isSolid } from './featureRoles'
 import { barSeedsModel } from './projectType'
@@ -104,6 +105,10 @@ function normalizedStencil(text: TextFeatureData): Pick<TextFeatureData, 'stenci
   return text.stencil === undefined ? {} : { stencil: normalizeTextStencil(text.stencil) }
 }
 
+function normalizedReshape(text: TextFeatureData): Pick<TextFeatureData, 'reshape'> {
+  return text.reshape === undefined ? {} : { reshape: normalizeTextReshapes(text.reshape) }
+}
+
 export function normalizeFeatureZRange(feature: SketchFeature): SketchFeature {
   const safeFeature = {
     ...feature,
@@ -114,6 +119,7 @@ export function normalizeFeatureZRange(feature: SketchFeature): SketchFeature {
         text: normalizeTextString(feature.text.text, !!feature.text.lines || !!feature.text.box) || 'TEXT',
         fontId: normalizeTextFontId(feature.text.fontId, feature.text.style),
         ...normalizedStencil(feature.text),
+        ...normalizedReshape(feature.text),
       }
       : null,
     sketch: {
@@ -151,8 +157,8 @@ export function normalizeFeatureDefinition(definition: FeatureDefinition): Featu
     ...(definition.canned !== undefined
       ? { canned: cloneCannedShapeData(definition.canned) }
       : {}),
-    ...(definition.text && (definition.text.stencil !== undefined || usesTextBlock(definition.text))
-      ? { text: { ...definition.text, ...normalizedStencil(definition.text), ...normalizeTextBlock(definition.text) } }
+    ...(definition.text && (definition.text.stencil !== undefined || definition.text.reshape !== undefined || usesTextBlock(definition.text))
+      ? { text: { ...definition.text, ...normalizedStencil(definition.text), ...normalizedReshape(definition.text), ...normalizeTextBlock(definition.text) } }
       : {}),
     regionMaskMode: normalizeRegionMaskMode(definition.operation, definition.regionMaskMode),
   }

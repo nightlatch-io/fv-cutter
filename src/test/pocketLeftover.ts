@@ -96,7 +96,7 @@ export function offsetOpen(lines: ClipperPath[], radius: number): ClipperPath[] 
   offsetter.AddPaths(
     lines,
     ClipperLib.JoinType.jtRound,
-    (ClipperLib.EndType as unknown as { etOpenRound: number }).etOpenRound,
+    (ClipperLib.EndType as unknown as { etOpenRound: number; etOpenButt: number }).etOpenRound,
   )
   const solution: ClipperPath[] = []
   offsetter.Execute(solution, radius)

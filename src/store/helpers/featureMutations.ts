@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { profileVertices } from '../../types/project'
 import type {
   FeatureDefinition,
   FeatureInstance,
@@ -31,6 +32,7 @@ import {
 } from '../../sketch/constraintSolver'
 import { transformProfile } from '../../geometry/profile'
 import { refitTextFrameProfile, textRunConfig } from '../../text'
+import { regrowReshapes } from '../../text/textReshape'
 import { sameTextBlock } from '../../text/textSettings'
 import { cloneCannedShapeData } from '../../types/project'
 import { cannedShapeFrame } from '../../cannedShapes'
@@ -86,6 +88,7 @@ function updateDefinitionFromFeaturePatch(
 ): FeatureDefinition {
   const operation = patch.operation ?? definition.operation
   const text = patch.text !== undefined ? patch.text : definition.text
+  const refitted = refitTextFrame(definition, text, operation)
   const canned = patch.canned !== undefined ? patch.canned : definition.canned
   const cannedFrame = patch.canned !== undefined && patch.canned
     ? cannedShapeFrame(patch.canned)
@@ -93,9 +96,11 @@ function updateDefinitionFromFeaturePatch(
   return {
     ...definition,
     kind: patch.kind ?? definition.kind,
-    profile: patch.sketch?.profile ?? cannedFrame ?? refitTextFrame(definition, text, operation),
+    profile: patch.sketch?.profile ?? cannedFrame ?? refitted,
     dimensions: patch.sketch?.dimensions ?? definition.dimensions,
-    text,
+    text: text?.reshape && refitted !== definition.profile
+      ? { ...text, reshape: regrowReshapes(text.reshape, profileVertices(definition.profile), profileVertices(refitted)) }
+      : text,
     ...(canned !== undefined ? { canned: cloneCannedShapeData(canned) } : {}),
     stl: patch.stl !== undefined ? patch.stl : definition.stl,
     operation,

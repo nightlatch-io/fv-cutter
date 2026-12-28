@@ -831,4 +831,13 @@ export const dialogsDe: Record<keyof typeof dialogsEn, string> = {
   'dialogs.importProject.finding.bottomSetupMapped': 'Das Blatt enthält Geometrie auf der Unterseite; als Unterseiten-Setup mit manuellem Wenden angelegt. Prüfen Sie Wendeachse und Nullpunkt vor der Bearbeitung.',
   'dialogs.importProject.finding.otherSheetsOmitted': 'Die Datei enthält {sheetCount} Blätter; es wurde nur „{sheetName}“ importiert. Führen Sie „Projekt importieren“ erneut für weitere Blätter aus.',
   'dialogs.importProject.finding.vectorWarning': '{warning}',
+  'dialogs.textTool.ligatures': 'Buchstabenpaare wie in der Schrift verbinden',
+  'dialogs.textTool.vertical': 'Buchstaben untereinander',
+  'dialogs.textTool.gapPair': 'Buchstabenpaar',
+  'dialogs.textTool.gapSize': 'Zusätzlicher Abstand (%)',
+  'dialogs.textTool.stretchX': 'Breite füllen durch',
+  'dialogs.textTool.stretchY': 'Höhe füllen durch',
+  'dialogs.textTool.stretch.none': 'Nichts',
+  'dialogs.textTool.stretch.spacing': 'Abstände',
+  'dialogs.textTool.stretch.letters': 'Gestreckte Buchstaben',
 }

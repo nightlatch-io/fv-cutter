@@ -17,7 +17,7 @@
 /** Pure edits of a project's drawing layers and guidelines. */
 
 import { LAYER_COLORS } from '../../engine/designPrint/printPalette'
-import type { DrawingLayer, Guideline, Project } from '../../types/project'
+import type { DrawingLayer, Guideline, Point, Project } from '../../types/project'
 import { nextUniqueGeneratedId } from './ids'
 
 const NO_LAYERS: readonly DrawingLayer[] = []
@@ -139,6 +139,20 @@ export function moveGuideline(project: Project, id: string, position: number): P
   return { ...project, guidelines: (project.guidelines ?? []).map((guide) => (guide.id === id ? { ...guide, position } : guide)) }
 }
 
+export function changeGuideline(project: Project, id: string, change: Partial<Pick<Guideline, 'position' | 'tilt' | 'across' | 'locked'>>): Project {
+  return { ...project, guidelines: (project.guidelines ?? []).map((guide) => (guide.id === id ? { ...guide, ...change } : guide)) }
+}
+
+/** A point on a guideline and the way it runs. */
+export function guidelineRay({ axis, position, tilt = 0, across = 0 }: Omit<Guideline, 'id'>): { at: Point; direction: Point } {
+  // Level lines run right and upright ones up; turning is counterclockwise with Y pointing down.
+  const angle = ((axis === 'x' ? 90 : 0) + tilt) * (Math.PI / 180)
+  return {
+    at: axis === 'x' ? { x: position, y: across } : { x: across, y: position },
+    direction: { x: Math.cos(angle), y: -Math.sin(angle) },
+  }
+}
+
 export function removeGuideline(project: Project, id: string): Project {
   return { ...project, guidelines: (project.guidelines ?? []).filter((guide) => guide.id !== id) }
 }
@@ -166,7 +180,11 @@ export function normalizeDrawingAids(project: Project): Project {
   if (project.guidelines !== undefined) {
     next.guidelines = (Array.isArray(project.guidelines) ? project.guidelines : []).filter((guide) => (
       guide && isText(guide.id) && (guide.axis === 'x' || guide.axis === 'y') && Number.isFinite(guide.position)
-    ))
+    )).map(({ id, axis, position, tilt, across, locked }) => ({
+      id, axis, position,
+      ...(Number.isFinite(tilt) && tilt !== 0 ? { tilt, across: Number.isFinite(across) ? across : 0 } : {}),
+      ...(locked === true ? { locked } : {}),
+    }))
   }
   const known = new Set(drawingLayers(next).map((layer) => layer.id))
   if (project.features.some((feature) => feature.layerId && !known.has(feature.layerId))) {

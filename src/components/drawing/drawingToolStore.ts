@@ -17,7 +17,10 @@
 import { create } from 'zustand'
 import { useProjectStore } from '../../store/projectStore'
 
-export type DrawingTool = 'layers' | 'guides' | 'distort' | 'smooth' | 'check'
+export type DrawingTool =
+  | 'freehand' | 'trim' | 'clip' | 'corners' | 'boundary'
+  | 'smooth' | 'distort' | 'texture' | 'align' | 'find'
+  | 'check' | 'guides' | 'layers'
 
 interface OpenDrawingTool {
   tool: DrawingTool

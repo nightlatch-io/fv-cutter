@@ -16,13 +16,14 @@
 
 import { useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/i18nContext'
-import { smoothOutline } from '../../sketch/smoothOutline'
+import { REFIT_KINDS, refitOutline, type RefitKind } from '../../sketch/refit'
+import { copyShapes } from '../../store/helpers/drawnShapes'
 import { reshapeFeatures } from '../../store/helpers/outlineEdits'
 import { useProjectStore } from '../../store/projectStore'
 import type { SketchProfile } from '../../types/project'
 import { CanvasWorkflowPanel } from '../canvas/CanvasWorkflowPanel'
 import { profilesPath } from './canvasFrame'
-import { ApplyActions, NumberField } from './DrawingFields'
+import { ApplyActions, CheckField, NumberField, SelectField } from './DrawingFields'
 import { DrawingOverlay } from './DrawingOverlay'
 import { panelProps, type DrawingPanelProps } from './panelTypes'
 import { reshapeSubject } from './toolSubject'
@@ -34,14 +35,20 @@ export function SmoothPanel({ project, sourceIds, frame, panel, onClose }: Drawi
   const applyDrawingEdit = useProjectStore((state) => state.applyDrawingEdit)
   const [tolerance, setTolerance] = useState(project.meta.units === 'inch' ? 0.02 : 0.5)
   const [cornerAngle, setCornerAngle] = useState(45)
+  const [kind, setKind] = useState<RefitKind>('curves')
+  const [keep, setKeep] = useState(false)
   const subject = useMemo(() => reshapeSubject(project, sourceIds), [project, sourceIds])
   const preview = useMemo(() => (
-    subject.outlines.map((outline) => smoothOutline(outline, { tolerance, cornerAngle }))
-  ), [subject, tolerance, cornerAngle])
+    subject.outlines.map((outline) => refitOutline(outline, kind, { tolerance, cornerAngle }))
+  ), [subject, kind, tolerance, cornerAngle])
   const empty = subject.outlines.length === 0
 
   function apply() {
-    const result = reshapeFeatures(project, subject.ids, (profile) => smoothOutline(profile, { tolerance, cornerAngle }))
+    const start = keep ? copyShapes(project, subject.ids) : { project, ids: subject.ids }
+    const result = reshapeFeatures(
+      start.project, start.ids, (profile) => refitOutline(profile, kind, { tolerance, cornerAngle }),
+      kind === 'curves' ? { kind: 'smooth', tolerance, cornerAngle } : undefined,
+    )
     applyDrawingEdit(() => result.project, result.ids)
     onClose()
   }
@@ -49,12 +56,14 @@ export function SmoothPanel({ project, sourceIds, frame, panel, onClose }: Drawi
   return (
     <>
       <CanvasWorkflowPanel title={t('drawing.smooth.title')} {...panelProps(panel)} actions={<ApplyActions disabled={empty} onApply={apply} onClose={onClose} />}>
+        <SelectField label={t('drawing.smooth.kind')} value={kind} options={REFIT_KINDS.map((value) => ({ value, label: t(`drawing.smooth.kind.${value}`) }))} onChange={setKind} />
         <NumberField label={`${t('drawing.smooth.tolerance')} (${project.meta.units === 'inch' ? 'in' : 'mm'})`} value={tolerance} min={0.0001} onCommit={setTolerance} />
         <NumberField label={t('drawing.smooth.cornerAngle')} value={cornerAngle} min={1} max={179} onCommit={setCornerAngle} />
+        <CheckField label={t('drawing.keepOriginals')} checked={keep} onChange={setKeep} />
         {empty
           ? <p className="canvas-workflow-panel__warning" role="alert">{t('drawing.nothing')}</p>
           : <p className="canvas-workflow-panel__summary">{t('drawing.smooth.result', { before: pieces(subject.outlines), after: pieces(preview) })}</p>}
-        <p className="canvas-workflow-panel__hint">{t('drawing.smooth.hint')}</p>
+        <p className="canvas-workflow-panel__hint">{t(kind === 'curves' ? 'drawing.smooth.hint' : 'drawing.outlinesHint')}</p>
       </CanvasWorkflowPanel>
       {frame && (
         <DrawingOverlay frame={frame}>
