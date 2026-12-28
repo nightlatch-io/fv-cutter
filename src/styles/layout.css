@@ -24,6 +24,11 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--surface-sheen) 50%, transparent), transparent);
 }
 
+/* A toolbar wider than the window must not push the panels off its edge. */
+.app-shell[data-shell-mode^='desktop'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .app-shell button,
 .app-shell select,
 .app-shell textarea,
@@ -68,6 +73,33 @@
 .toolbar--global {
   flex-wrap: nowrap;
   min-width: 0;
+}
+
+/* A long project name gives way to the buttons. */
+.app-toolbar--left .toolbar--global > * {
+  flex: none;
+}
+
+.app-toolbar--left .toolbar--global > .toolbar-project-block {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.app-toolbar--left .toolbar--global .toolbar-project-name {
+  overflow: hidden;
+  max-width: 260px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-toolbar--left .toolbar--global .toolbar-save-state {
+  flex: none;
+}
+
+@media (max-width: 1365px) {
+  .app-toolbar--left .toolbar--global .toolbar-project-label {
+    display: none;
+  }
 }
 
 .toolbar--combined {
@@ -3654,6 +3686,19 @@
   overflow-y: hidden;
   white-space: nowrap;
   box-sizing: border-box;
+}
+
+/* Only the project name shortens; the rest would run into each other. */
+.app-statusbar > * {
+  flex: none;
+}
+
+.app-statusbar > span:first-child {
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .statusbar-about {
