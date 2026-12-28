@@ -24,6 +24,7 @@ import { GeneratedRestRegions } from './GeneratedRestRegions'
 import { verticalOvercutFieldNotice } from './verticalOvercutNotice'
 import { chamferAngle, chamferDepth, DEFAULT_CHAMFER_ANGLE } from '../../engine/toolpaths/signCuts/chamfer'
 import { DEFAULT_FLUTE_RAMP_PERCENT } from '../../engine/toolpaths/signCuts/fluting'
+import { DecorativeCutFields } from './DecorativeCutFields'
 import { INLAY_V_BIT_STEPOVER } from '../../store/helpers/inlayGroup'
 import type { InlaySettings } from '../../types/project'
 import { isRotaryOperationKind, isSignCutKind } from '../../types/project'
@@ -677,7 +678,7 @@ export function CAMPanel({
     ? operationAddHint(project, selection, machine, currentSetupFace, selectedNewOperationKind)
     : null
 
-  // #732: with nothing selected every kind is invalid for the same reason, so
+  // #732: with nothing selected every kind but a texture is invalid for the same reason, so
   // the Add menu states that precondition once instead of drawing eleven
   // per-kind `cam.hint.empty.*` rows.
   const emptySelectionHint = selection.selectedFeatureIds.length === 0
@@ -1350,6 +1351,9 @@ export function CAMPanel({
           <span>{camT('cam.flute.reverse')}</span>
         </label>
       ),
+      decorativeTarget: () => <DecorativeCutFields section="target" project={project} operation={operation} onChange={(patch) => updateOperation(operation.id, patch)} />,
+      decorativeDepth: () => <DecorativeCutFields section="depth" project={project} operation={operation} onChange={(patch) => updateOperation(operation.id, patch)} />,
+      decorativeStrategy: () => <DecorativeCutFields section="strategy" project={project} operation={operation} onChange={(patch) => updateOperation(operation.id, patch)} />,
       projectOntoModel: () => (
         <label className="properties-check">
           <input

@@ -75,7 +75,8 @@ async function openPlayback(page: Page, ui: typeof selectors, edit?: (project: P
     edit(project)
     await seedProject(page, JSON.stringify(project))
   }
-  await page.locator('.cam-operation-tree .tree-row--feature').first().click()
+  // The name: in a narrow window the middle of the row is its eye button.
+  await page.locator('.cam-operation-tree .cam-operation-label').first().click()
   await ui.viewMenu.tabSimulation(page).click()
   await ui.simSetup.playTool(page).click()
   await expect(ui.simSetup.playPause(page)).toBeEnabled()

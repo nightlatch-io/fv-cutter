@@ -33,10 +33,10 @@ import type { ClipperPath } from '../../engine/toolpaths/types'
 import { featureHasClosedGeometry } from '../../text'
 import { flattenFeatureToClipperPath, offsetClipperPaths } from '../../store/helpers/clipping'
 import { defaultOperationForTarget } from '../../store/helpers/operationDefaults'
-import { polygonProfile, rectProfile, type Point, type FeatureFolder, type InlayPart, type Operation, type OperationKind, type Project, type SketchFeature, type Stock, type Tool } from '../../types/project'
+import { polygonProfile, rectProfile, type Point, type FeatureFolder, type EngraveStrategy, type InlayPart, type Operation, type OperationKind, type Project, type SketchFeature, type Stock, type Tool } from '../../types/project'
 import type { Units } from '../../utils/units'
 import type { ProjectConversionFinding } from '../projectImporters'
-import type { VectricSetting, VectricToolpath, VectricToolRecord } from './toolpaths'
+import { DRAG_TOOL_CLASS, type VectricSetting, type VectricToolpath, type VectricToolRecord } from './toolpaths'
 
 type CutRole = 'line' | 'add' | 'subtract' | 'region'
 
@@ -62,6 +62,7 @@ interface CutContext {
   unitScale: number
   hasModels: boolean
   siblings: readonly VectricToolpath[]
+  mouldings: ReadonlyMap<VectricToolpath, MouldingPair>
 }
 
 interface PlannedOperation {
@@ -89,6 +90,9 @@ const MAX_SPOILBOARD_CUT_IN = 3 / 25.4
 
 /** Only used if the drawn border is switched off later. */
 const DEFAULT_INLAY_MARGIN_IN = 5 / 25.4
+
+/** Only used if an outline is switched to a fill later. */
+const DEFAULT_ENGRAVE_SPACING_IN = 0.3 / 25.4
 
 const round = (value: number): number => Number(value.toFixed(6))
 
@@ -226,6 +230,11 @@ function pocketPattern(page: SettingsPage): Partial<Operation> {
     pocketPattern: raster ? 'parallel' : 'offset',
     pocketAngle: raster ? page.number('RasterAngle') : 0,
   }
+}
+
+/** No sample of a prism has been found, and its bevels must not come in as a V-carve. */
+function isPrismDialog({ settings, type }: VectricToolpath): boolean {
+  return /prism/i.test(`${settings.get('EditingDialog')} ${type}`)
 }
 
 function isInlayDialog({ settings }: VectricToolpath): boolean {
@@ -384,6 +393,138 @@ function chamferSettings(toolpath: VectricToolpath, { unitScale }: CutContext): 
   }
 }
 
+/** The two cuts of one Vectric moulding: they share a name, and the finish follows its clearing cut. */
+interface MouldingPair { groupId: string; targets: readonly string[] }
+
+function mouldingPairs(toolpaths: readonly VectricToolpath[]): Map<VectricToolpath, MouldingPair> {
+  const pairs = new Map<VectricToolpath, MouldingPair>()
+  const waiting = new Map<string, MouldingPair>()
+  let count = 0
+  for (const toolpath of toolpaths) {
+    if (!isMoulding(toolpath)) continue
+    const clearing = /^roughing/i.test(toolpath.type)
+    let pair = clearing ? undefined : waiting.get(toolpath.name)
+    waiting.delete(toolpath.name)
+    if (!pair) {
+      count += 1
+      pair = { groupId: count === 1 ? 'moulding' : `moulding ${count}`, targets: toolpath.entityGuids }
+      if (clearing) waiting.set(toolpath.name, pair)
+    }
+    pairs.set(toolpath, pair)
+  }
+  return pairs
+}
+
+function isMoulding({ settings }: VectricToolpath): boolean {
+  return settings.has('_spdUseClearance')
+}
+
+/** The depth comes from the cross-section, so the planner fills it in. */
+function mouldingSettings(toolpath: VectricToolpath, { unitScale, hasModels, mouldings }: CutContext): CutSettings {
+  const page = settingsPage(toolpath.settings, '_spd')
+  const length = (key: string): number => round(page.inches(key) * unitScale)
+  return {
+    kind: 'moulding',
+    startDepth: page.inches('StartDepth'),
+    cutDepth: 0,
+    patch: {
+      pass: /^roughing/i.test(toolpath.type) ? 'rough' : 'finish',
+      moulding: {
+        groupId: mouldings.get(toolpath)!.groupId,
+        // Vectric turns the saved vectors themselves round, so they already run the right way.
+        flipRail: false,
+        reverseProfile: false,
+        varyStepover: page.flag('VaryStepover'),
+        cutFlatRegions: page.flag('CutFlatRegions'),
+        skipFlatRegions: page.flag('SkipFlatRegion'),
+        sharpCorners: page.flag('UseSharp'),
+        boundaryOffset: length('BoundaryOffset'),
+        autoBoundaryOffset: page.flag('AutoBoundaryOffset'),
+        rampDistance: page.flag('DoRamping') ? length('RampDistance') : 0,
+        allowance: length('RoughingAllowance'),
+      },
+      ...(page.flag('ProjectToolpath') && hasModels ? { projectOntoModel: true } : {}),
+    },
+    omitted: false,
+  }
+}
+
+function textureSettings(toolpath: VectricToolpath, { unitScale, hasModels, siblings }: CutContext): CutSettings {
+  const page = settingsPage(toolpath.settings, '_tpd')
+  const cutDepth = page.inches('Depth_Value')
+  const share = (key: string): number => Number(Math.min(1, Math.max(0, page.number(key))).toFixed(4))
+  return {
+    kind: 'texture',
+    startDepth: page.inches('StartDepth'),
+    cutDepth,
+    patch: {
+      carveDepth: round(cutDepth * unitScale),
+      // Vectric cuts every groove in one pass, whatever the pass depth of the tool.
+      stepdown: round(cutDepth * unitScale),
+      texture: {
+        // The file keeps no seed, so the grooves fall in other places than Vectric's.
+        seed: siblings.filter(isTexture).indexOf(toolpath) + 1,
+        pattern: page.flag('SelectionIsPattern'),
+        rampEnds: page.flag('RampAlong'),
+        minDepth: share('Depth_MinRatio'),
+        length: round(page.inches('Length_Value') * unitScale),
+        minLength: share('Length_MinRatio'),
+        overlap: share('Overlap_Value'),
+        overlapVariation: Number((1 - share('Overlap_MinRatio')).toFixed(4)),
+        rowSpacing: round(page.inches('Stepover_Value') * unitScale),
+        wander: share('Stepover_MaxRatio'),
+        angle: page.number('Angle_Value'),
+        boundaryOffset: round(page.inches('BoundaryOffsetDist') * unitScale),
+      },
+      ...(page.flag('ProjectToolpath') && hasModels ? { projectOntoModel: true } : {}),
+    },
+    omitted: false,
+  }
+}
+
+function isTexture({ settings }: VectricToolpath): boolean {
+  return settings.has('_tpdDepth_Value')
+}
+
+/** Null unless the toolpath is a quick engrave; it saves its settings on the page of a profile or a pocket. */
+function engravePage({ settings, type }: VectricToolpath): '_ppd' | '_pkpd' | null {
+  const prefix = /^profile/i.test(type) ? '_ppd' : '_pkpd'
+  return settings.get(`${prefix}DoEngraving`) === true ? prefix : null
+}
+
+const OUTLINE_PASSES = ['first', 'last', 'none'] as const
+
+function engraveSettings(toolpath: VectricToolpath, prefix: '_ppd' | '_pkpd', { unitScale }: CutContext): CutSettings {
+  const page = settingsPage(toolpath.settings, prefix)
+  const { tool } = toolpath
+  const cutDepth = page.inches('CutDepth')
+  const strategy: EngraveStrategy = prefix === '_ppd' ? 'outline'
+    : !page.flag('DoRaster') ? 'offset' : page.flag('Do2ndRaster') ? 'crosshatch' : 'lines'
+  const spring = tool?.className === DRAG_TOOL_CLASS
+  const lineWidth = spring ? tool.lineWidth ?? 0 : 0
+  const spacing = page.inches('EngravingStepover')
+  const outlinePass = strategy === 'lines' || strategy === 'crosshatch' ? OUTLINE_PASSES[page.number('ProfilePassType')] : 'none'
+  return {
+    kind: 'quick_engrave',
+    startDepth: page.inches('StartDepth'),
+    cutDepth,
+    patch: {
+      carveDepth: round(cutDepth * unitScale),
+      cutDirection: page.number('CutDirection') === 0 ? 'climb' : 'conventional',
+      engrave: {
+        strategy,
+        angle: page.number('RasterAngle'),
+        spacing: round((spacing > 0 ? spacing : DEFAULT_ENGRAVE_SPACING_IN) * unitScale),
+        outlinePass: outlinePass ?? 'none',
+        passes: page.flag('UseNoseCone') ? Math.max(1, Math.round(page.number('NumNoseConePasses'))) : 1,
+        spring,
+        lineWidth: round(lineWidth * (tool?.inMm ? 1 / 25.4 : 1) * unitScale),
+      },
+    },
+    omitted: outlinePass === undefined,
+  }
+}
+
 /** 3D roughing and finishing follow the imported model, so they have no depth of their own. */
 function surfaceSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
   const { settings } = toolpath
@@ -423,6 +564,11 @@ function surfaceSettings(toolpath: VectricToolpath, context: CutContext): CutSet
 /** Null when FV cutter cannot import this kind of toolpath. */
 function cutSettings(toolpath: VectricToolpath, context: CutContext): CutSettings | null {
   const { settings, type } = toolpath
+  if (isMoulding(toolpath)) return mouldingSettings(toolpath, context)
+  if (isTexture(toolpath)) return textureSettings(toolpath, context)
+  if (isPrismDialog(toolpath)) return null
+  const engraving = engravePage(toolpath)
+  if (engraving) return engraveSettings(toolpath, engraving, context)
   if (/^(rough|finish)machine$/i.test(type)) return surfaceSettings(toolpath, context)
   if (has(settings, '_mcfpd')) return flutingSettings(toolpath, context)
   if (settings.has('_chpdChamferDepth')) return chamferSettings(toolpath, context)
@@ -470,6 +616,7 @@ export function planVectricToolpaths(params: {
     unitScale,
     hasModels: models.length > 0,
     siblings: toolpaths,
+    mouldings: mouldingPairs(toolpaths),
   }
   /** Puts one shape in the role and depth range a cut needs, copying it if another cut needs it otherwise. */
   const claimShape = (source: SketchFeature, role: CutRole, zTop: number, zBottom: number, name: string): SketchFeature => {
@@ -511,9 +658,10 @@ export function planVectricToolpaths(params: {
 
   for (const toolpath of toolpaths) {
     const { name } = toolpath
-    const ids = [...new Set(toolpath.entityGuids.flatMap((guid) => featureIdsByEntity.get(guid) ?? []))]
+    const guids = context.mouldings.get(toolpath)?.targets ?? toolpath.entityGuids
+    const ids = [...new Set(guids.flatMap((guid) => featureIdsByEntity.get(guid) ?? []))]
     // Shapes of another sheet: that toolpath belongs to the other sheet.
-    if (toolpath.entityGuids.length > 0 && ids.length === 0) continue
+    if (guids.length > 0 && ids.length === 0) continue
     // A chamfer saves the profile cut it calculated as a second toolpath of the same name.
     if (ids.length === 0 && toolpaths.some((other) => other !== toolpath && other.name === name && other.entityGuids.length > 0)) continue
 
@@ -573,9 +721,19 @@ export function planVectricToolpaths(params: {
     }
 
     const fits = (feature: SketchFeature): boolean => (
-      cut.kind === 'follow_line' || cut.kind === 'fluting' || cut.kind === 'chamfer' || (cut.kind === 'drilling' ? feature.kind === 'circle' : featureHasClosedGeometry(feature))
+      cut.kind === 'follow_line' || cut.kind === 'fluting' || cut.kind === 'chamfer' || cut.kind === 'moulding'
+      || (cut.kind === 'texture' && cut.patch.texture?.pattern === true) || (cut.kind === 'quick_engrave' && cut.patch.engrave?.strategy === 'outline') || (cut.kind === 'drilling' ? feature.kind === 'circle' : featureHasClosedGeometry(feature))
     )
     const targets = ids.map((id) => byId.get(id)!).filter(fits)
+    if (cut.kind === 'moulding') {
+      const section = targets[targets.length - 1]
+      if (targets.length < 2 || featureHasClosedGeometry(section)) {
+        report('toolpath-no-shapes', { name }, 'omitted')
+        continue
+      }
+      const heights = flattenProfile(section.sketch.profile).points.map(({ y }) => y)
+      cut.cutDepth = (Math.max(...heights) - Math.min(...heights)) / unitScale
+    }
     if (targets.length === 0 || !(cut.cutDepth > 0) || !(stock.thickness > cut.startDepth * unitScale)) {
       report('toolpath-no-shapes', { name }, 'omitted')
       continue

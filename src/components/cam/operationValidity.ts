@@ -31,7 +31,7 @@ import { activeFace } from '../../store/helpers/activeFace'
 import type { SelectionState } from '../../store/types'
 import type { Operation, OperationKind, OperationPass, OperationTarget, Project, SetupFace } from '../../types/project'
 import { isConstruction, isMachinable, isRegion } from '../../store/helpers/featureRoles'
-import { isSignCutCompatibleFeature } from '../../store/helpers/signCutTargets'
+import { isSignCutTarget } from '../../store/helpers/signCutTargets'
 import { isVCarveCompatibleFeature } from '../../store/helpers/vcarveTargets'
 import { featureHasClosedGeometry, featureHasShapeWithOperation } from '../../text'
 import { resolvedFeatureMap, resolveFeatureInstances, type ResolvedSketchFeature } from '../../store/helpers/resolveFeatures'
@@ -80,6 +80,14 @@ export function operationKindLabel(kind: OperationKind): string {
       return camT('cam.opLabel.fluting')
     case 'inlay':
       return camT('cam.opLabel.inlay')
+    case 'texture':
+      return camT('cam.opLabel.texture')
+    case 'prism':
+      return camT('cam.opLabel.prism')
+    case 'moulding':
+      return camT('cam.opLabel.moulding')
+    case 'quick_engrave':
+      return camT('cam.opLabel.quickEngrave')
     default:
       return 'Unknown'
   }
@@ -90,7 +98,15 @@ export function operationRequiresClosedProfiles(kind: OperationKind): boolean {
 }
 
 function signCutHint(kind: OperationKind): string {
-  return camT(kind === 'chamfer' ? 'cam.hint.chamfer' : kind === 'fluting' ? 'cam.hint.fluting' : 'cam.hint.inlay')
+  switch (kind) {
+    case 'chamfer': return camT('cam.hint.chamfer')
+    case 'fluting': return camT('cam.hint.fluting')
+    case 'texture': return camT('cam.hint.texture')
+    case 'prism': return camT('cam.hint.prism')
+    case 'moulding': return camT('cam.hint.moulding')
+    case 'quick_engrave': return camT('cam.hint.quickEngrave')
+    default: return camT('cam.hint.inlay')
+  }
 }
 
 function emptySelectionHint(kind: OperationKind): string {
@@ -98,6 +114,10 @@ function emptySelectionHint(kind: OperationKind): string {
     case 'chamfer':
     case 'fluting':
     case 'inlay':
+    case 'texture':
+    case 'prism':
+    case 'moulding':
+    case 'quick_engrave':
       return signCutHint(kind)
     case 'drilling':
       return camT('cam.hint.empty.drilling')
@@ -212,7 +232,8 @@ export function getOperationAddHint(
     return importedModelFeatureIds(project).length > 0 ? null : rotaryNoModelHint(kind)
   }
   if (selection.selectedFeatureIds.length === 0) {
-    return emptySelectionHint(kind)
+    // Without a chosen shape a texture covers the whole board.
+    return kind === 'texture' ? null : emptySelectionHint(kind)
   }
 
   // What the selection is comes first; which face it is on only matters for
@@ -267,9 +288,7 @@ function getOperationAddHintWithMap(
   }
 
   if (isSignCutKind(kind)) {
-    const features = selection.selectedFeatureIds.map((id) => featureById.get(id))
-    return features.length > 0 && features.every((feature) => feature !== undefined && isSignCutCompatibleFeature(kind, feature))
-      ? null : signCutHint(kind)
+    return isSignCutTarget(kind, selection.selectedFeatureIds.map((id) => featureById.get(id))) ? null : signCutHint(kind)
   }
 
   if (kind === 'drilling') {
@@ -487,7 +506,8 @@ export function operationTargetFromSelection(
   }
 
   if (selection.selectedFeatureIds.length === 0) {
-    return null
+    // A new texture without a chosen shape covers the whole board.
+    return kind === 'texture' && !options.requireSelection ? { source: 'stock' } : null
   }
 
   const features = resolveFeatureInstances(project, selection.selectedFeatureIds)
@@ -527,6 +547,10 @@ const QUICK_OPERATION_GROUP: Record<OperationKind, QuickOperationGroup> = {
   chamfer: '2d',
   fluting: '2d',
   inlay: '2d',
+  texture: '2d',
+  prism: '2d',
+  moulding: '2d',
+  quick_engrave: '2d',
   rotary_rough: '3d',
   rotary_finish: '3d',
   rough_surface: '3d',
@@ -564,6 +588,10 @@ const QUICK_OPERATION_KINDS: OperationKind[] = [
   'chamfer',
   'fluting',
   'inlay',
+  'texture',
+  'prism',
+  'moulding',
+  'quick_engrave',
   'plasma_profile',
   'rough_surface',
   'finish_surface',
@@ -605,6 +633,14 @@ export function quickOperationLabel(kind: OperationKind): string {
       return camT('cam.quickOp.fluting')
     case 'inlay':
       return camT('cam.quickOp.inlay')
+    case 'texture':
+      return camT('cam.quickOp.texture')
+    case 'prism':
+      return camT('cam.quickOp.prism')
+    case 'moulding':
+      return camT('cam.quickOp.moulding')
+    case 'quick_engrave':
+      return camT('cam.quickOp.quickEngrave')
     case 'plasma_profile':
       return camT('cam.quickOp.plasmaProfile')
     case 'rotary_rough':

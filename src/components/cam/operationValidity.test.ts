@@ -661,8 +661,8 @@ const PLASMA_MACHINES = [bundled('qtplasmac'), bundled('grbl-plasma')]
 
 /** The milling menu each feature offered before the plasma kind existed. */
 const MILLING_MENU_BY_FEATURE: Record<'add' | 'subtract' | 'model', Array<OperationKind | 'flat_bottom_v_carve'>> = {
-  add: ['edge_route_outside', 'surface_clean', 'follow_line', 'chamfer', 'fluting', 'flat_bottom_v_carve'],
-  subtract: ['pocket', 'edge_route_inside', 'v_carve', 'v_carve_medial', 'flat_bottom_v_carve', 'follow_line', 'chamfer', 'fluting', 'inlay'],
+  add: ['edge_route_outside', 'surface_clean', 'follow_line', 'chamfer', 'fluting', 'texture', 'prism', 'quick_engrave', 'flat_bottom_v_carve'],
+  subtract: ['pocket', 'edge_route_inside', 'v_carve', 'v_carve_medial', 'flat_bottom_v_carve', 'follow_line', 'chamfer', 'fluting', 'inlay', 'texture', 'prism', 'quick_engrave'],
   model: [
     'edge_route_outside',
     'surface_clean',
@@ -878,6 +878,14 @@ testRouterAndMachineLessProjectsKeepTheMillingMenu()
 testRotaryAddRowsTargetModelsWithoutASelection()
 testRotaryAddRowsNeedAnImportedModel()
 testRotaryAddRowsAreOfferedOnlyOnAround()
+/** Adding a texture with nothing selected covers the board; updating one needs a real selection. */
+function testTextureWithoutSelection(): void {
+  const project = rotaryMultiModelFixture('x', 'rotary_finish')
+  const target = (requireSelection: boolean) => operationTargetFromSelection(project, selectionFor([]), 'texture', { requireSelection })
+  assert(target(false)?.source === 'stock', 'a new texture without a selection covers the board')
+  assert(target(true) === null, 'a stray click must not turn a texture of a shape into one of the whole board')
+}
+
 /**
  * #1096 review (P2): adding a region with "Use current selection" must keep the
  * model choice the operation already has. With only model A ticked, selecting a
@@ -921,6 +929,7 @@ function testRotaryTargetUpdateKeepsModelChoice(): void {
     'a model id that no longer resolves is not written back',
   )
 }
+testTextureWithoutSelection()
 testRotaryTargetUpdateKeepsModelChoice()
 
 // ── square rotary model hints (issue #1016 C2-U1) ─────────────────

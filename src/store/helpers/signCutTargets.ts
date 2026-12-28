@@ -14,13 +14,22 @@
  * limitations under the License.
  */
 
-/** Which features the chamfer, fluting and inlay operations accept. */
+/** Which features the sign and decorative cuts accept. */
 
 import type { OperationKind, SketchFeature } from '../../types/project'
+import { featureHasClosedGeometry } from '../../text'
 import { isMachinable } from './featureRoles'
 import { isVCarveCompatibleFeature } from './vcarveTargets'
 
 export function isSignCutCompatibleFeature(kind: OperationKind, feature: SketchFeature): boolean {
   if (kind === 'inlay') return isVCarveCompatibleFeature(feature)
-  return isMachinable(feature) && feature.kind !== 'stl' && feature.operation !== 'model'
+  if (!isMachinable(feature) || feature.kind === 'stl' || feature.operation === 'model') return false
+  return kind !== 'prism' || featureHasClosedGeometry(feature)
+}
+
+/** Whether the features together make a target; a missing one never does. */
+export function isSignCutTarget(kind: OperationKind, features: ReadonlyArray<SketchFeature | undefined>): boolean {
+  if (features.length === 0 || !features.every((feature) => feature !== undefined && isSignCutCompatibleFeature(kind, feature))) return false
+  // A moulding needs a rail and an open cross-section.
+  return kind !== 'moulding' || (features.length > 1 && features.some((feature) => feature !== undefined && !featureHasClosedGeometry(feature)))
 }

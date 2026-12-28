@@ -197,6 +197,22 @@ export const CLEARING_CONTROL_SUPPORT: Readonly<Record<OperationKind, ClearingKi
     clears: false,
     reason: 'Its shape comes from the inlay settings, which must match between pocket and plug; the clearing controls are not offered.',
   },
+  texture: {
+    clears: false,
+    reason: 'Cuts separate grooves; it clears no area.',
+  },
+  prism: {
+    clears: false,
+    reason: 'Runs a V-bit along the outline; it clears no area.',
+  },
+  moulding: {
+    clears: false,
+    reason: 'Its passes follow the rail at heights the cross-section sets; the clearing controls are not offered.',
+  },
+  quick_engrave: {
+    clears: false,
+    reason: 'Marks the surface with fine lines; it clears no area.',
+  },
 }
 
 /**

@@ -112,6 +112,7 @@ const ALL_CODES = [
   'postArcNoCapability', 'postArcFallbackLinear',
   'signCutNoShapes', 'signCutTooDeep', 'signCutToolTooSmall', 'chamferSizeInvalid', 'chamferNoRoom',
   'inlayNeedsTool', 'inlayNeedsVBit', 'inlayNeedsBorder', 'inlayDepthInvalid', 'inlayNothingToClear', 'inlayOffStock', 'projectionNeedsModel',
+  'signCutTooFine', 'textureSizeInvalid', 'prismNeedsVBit', 'mouldingNeedsRail', 'engraveSpacingInvalid',
   'replayNoTool', 'bookletNoTool', 'bookletNoToolpath',
   'flatBottomTargetUnavailable', 'flatBottomAmbiguousPocket', 'flatBottomWallDepthInvalid', 'flatBottomWallIncomplete',
   'flatBottomNeedsVBit', 'flatBottomNeedsFlatTool', 'flatBottomClearanceToolDepth', 'flatBottomFloorUnreachable',

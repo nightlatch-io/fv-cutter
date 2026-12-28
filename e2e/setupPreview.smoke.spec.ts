@@ -345,7 +345,8 @@ for (const [theme, width] of [['light', 1100], ['dark', 1100], ['light', 1600], 
       const { page } = app
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       await seedTwoSetups(page, false)
-      await ui.operations.rowByName(page, 'Top pass').click()
+      // The name: in a narrow window the middle of the row is its eye button.
+      await ui.operations.rowByName(page, 'Top pass').locator('.cam-operation-label').click()
       await ui.viewMenu.tabSimulation(page).click()
       const { modeSelected, modeThrough, modeVisible, playTool } = ui.simSetup
       const verify = ui.verify.modeButton(page)

@@ -70,4 +70,5 @@ shape. Pure logic + Three.js mesh builders — no React.
 
 - `combinedStock.ts` — prior programs on a physical blank, opposing surface and through-cut seed (#1406).
 
+- `springTool.ts` — `asMarked` raises a spring-loaded engraving bit's moves to the depth of the line it marks, before a replay.
 - `layerSupport.ts` — two-face cutter replay, remaining stock connectivity, tab contact, shared Verify/export warnings and the Verify footprint for separate blanks.

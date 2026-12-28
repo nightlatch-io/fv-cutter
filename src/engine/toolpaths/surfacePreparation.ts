@@ -30,7 +30,7 @@ import type { ToolpathWarning } from './warningCodes'
 function assumesPreparedSurface(op: Operation) {
   return op.kind === 'drilling'
     ? op.drillType === 'countersink'
-    : ['edge_route_inside', 'edge_route_outside', 'pocket', 'v_carve', 'v_carve_medial', 'follow_line', 'chamfer', 'fluting', 'inlay'].includes(
+    : ['edge_route_inside', 'edge_route_outside', 'pocket', 'v_carve', 'v_carve_medial', 'follow_line', 'chamfer', 'fluting', 'inlay', 'texture', 'prism', 'moulding', 'quick_engrave'].includes(
         op.kind,
       )
 }

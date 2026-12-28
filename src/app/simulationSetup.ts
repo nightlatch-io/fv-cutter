@@ -38,6 +38,7 @@
  * (issue #1049), so the simulation draws a bar rather than a block.
  */
 
+import { asMarked } from '../engine/simulation/springTool'
 import { localBandFrame, translatePathZ } from '../engine/toolpaths/bandFrame'
 import { bandFrame } from '../engine/zBands'
 import { withStartingStock } from '../engine/simulation/combinedStock'
@@ -275,7 +276,7 @@ export function buildSimulationSetupInput(
     if (!toolpath) continue
     localToolpaths.set(
       operation.id,
-      around ? turnedPath(toolpath, around) : translatePathZ(toolpathInSetupFrame(toolpath, frame), -base),
+      around ? turnedPath(toolpath, around) : translatePathZ(toolpathInSetupFrame(asMarked(project, operation, toolpath), frame), -base),
     )
   }
 

@@ -97,6 +97,12 @@ export type ToolpathWarningCode =
   | 'inlayNothingToClear'
   | 'inlayOffStock'
   | 'projectionNeedsModel'
+  // decorative cuts: texture, prism, moulding and quick engrave
+  | 'signCutTooFine'
+  | 'textureSizeInvalid'
+  | 'prismNeedsVBit'
+  | 'mouldingNeedsRail'
+  | 'engraveSpacingInvalid'
   // v-carve medial
   | 'vcarveMedialWrongKind'
   | 'vcarveMedialNeedsVBit'

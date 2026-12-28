@@ -543,6 +543,8 @@ export interface ProjectStore {
   addFlatBottomVCarve: (target: OperationTarget, libraryTools?: ToolLibraryEntry[]) => string | null
   /** The pocket and plug operations of an inlay, with a copy of the artwork beside it for the plug. */
   addInlay: (target: OperationTarget, style: InlayStyle, libraryTools?: ToolLibraryEntry[]) => string | null
+  /** The clearing cut and the finish of a moulding: rails, and an open cross-section swept along them. */
+  addMoulding: (target: OperationTarget, libraryTools?: ToolLibraryEntry[]) => string | null
   updateOperation: (id: string, patch: Partial<Operation>) => void
   createRestOperation: (operationId: string) => { operationId: string | null; regionIds: string[]; warnings: ToolpathWarning[] }
   applyCamPlan: (plan: CamPlanDraft) => ApplyCamPlanResult

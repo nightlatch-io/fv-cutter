@@ -80,6 +80,10 @@ const ALL_KINDS: OperationKind[] = [
   'drilling',
   'chamfer',
   'fluting',
+  'texture',
+  'prism',
+  'moulding',
+  'quick_engrave',
   'inlay',
 ]
 

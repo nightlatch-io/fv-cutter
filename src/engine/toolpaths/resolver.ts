@@ -332,6 +332,10 @@ const FOLDS_NON_TARGET_SUBTRACTS: Record<OperationKind, boolean> = {
   chamfer: false,
   fluting: false,
   inlay: false,
+  texture: false,
+  prism: false,
+  moulding: false,
+  quick_engrave: false,
 }
 
 /**
