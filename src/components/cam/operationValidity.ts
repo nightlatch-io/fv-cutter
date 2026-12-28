@@ -232,7 +232,8 @@ export function getOperationAddHint(
     return importedModelFeatureIds(project).length > 0 ? null : rotaryNoModelHint(kind)
   }
   if (selection.selectedFeatureIds.length === 0) {
-    return emptySelectionHint(kind)
+    // Without a chosen shape a texture covers the whole board.
+    return kind === 'texture' ? null : emptySelectionHint(kind)
   }
 
   // What the selection is comes first; which face it is on only matters for

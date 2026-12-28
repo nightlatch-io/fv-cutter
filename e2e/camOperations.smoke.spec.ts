@@ -1387,7 +1387,7 @@ test.describe('CAM operation browser smoke', () => {
 
     // The rest sit behind one labelled disclosure, collapsed until asked for.
     const unavailableToggle = ui.operations.addMenuUnavailableToggle(app.page)
-    await expect(unavailableToggle).toHaveText('Not available for this selection (11)')
+    await expect(unavailableToggle).toHaveText('Not available for this selection (15)')
     await expect(unavailableToggle).toHaveAttribute('aria-expanded', 'false')
     await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(0)
 
@@ -1404,11 +1404,15 @@ test.describe('CAM operation browser smoke', () => {
       'Fluting',
       'V-carve inlay',
       'Straight inlay',
+      'Texture',
+      'Prism',
+      'Moulding',
+      'Quick engrave',
       'Plasma through-cut',
     ])
     // Expanding shows today's rows unchanged: an inline reason each, and the
     // add control still disabled.
-    await expect(unavailable.locator('.cam-operation-hint')).toHaveCount(11)
+    await expect(unavailable.locator('.cam-operation-hint')).toHaveCount(15)
     const drillRow = unavailable.filter({
       has: app.page.locator('.cam-operation-label', { hasText: 'Drill' }),
     })
@@ -1421,21 +1425,21 @@ test.describe('CAM operation browser smoke', () => {
     await ui.operations.headerAddButton(app.page).click()
     await expect(ui.operations.addMenu(app.page)).toBeVisible()
 
-    // One precondition message, not one variant per row of it, and no operation
-    // row until the user asks for one.
+    // One precondition message, not one variant per row of it, and only the
+    // operation that can cover the whole board until the user asks for more.
     const hints = ui.operations.addMenu(app.page).locator('.cam-operation-hint')
     await expect(hints).toHaveCount(1)
     await expect(hints).toHaveText('Select geometry in the sketch or feature tree, then choose an operation')
-    await expect(ui.operations.addMenuAvailableRows(app.page)).toHaveCount(0)
+    await expect(ui.operations.addMenuRowLabels(ui.operations.addMenuAvailableRows(app.page))).toHaveText(['Texture'])
     await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(0)
 
     const unavailableToggle = ui.operations.addMenuUnavailableToggle(app.page)
-    await expect(unavailableToggle).toHaveText('Not available for this selection (17)')
+    await expect(unavailableToggle).toHaveText('Not available for this selection (20)')
     await unavailableToggle.click()
-    await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(17)
+    await expect(ui.operations.addMenuUnavailableRows(app.page)).toHaveCount(20)
     await expect(ui.operations.addMenuRowLabels(ui.operations.addMenuUnavailableRows(app.page))).toHaveText([
       'Pocket', 'V-carve offset', 'V-carve medial', 'Flat-bottom V-carve', 'Edge in', 'Edge out', 'Surface', 'Engrave', 'Drill',
-      'Chamfer', 'Fluting', 'V-carve inlay', 'Straight inlay',
+      'Chamfer', 'Fluting', 'V-carve inlay', 'Straight inlay', 'Prism', 'Moulding', 'Quick engrave',
       '3D surface rough', '3D surface cleanup', '3D surface finish', 'Plasma through-cut',
     ])
 

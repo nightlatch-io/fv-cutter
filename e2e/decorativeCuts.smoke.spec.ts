@@ -106,6 +106,12 @@ test('the decorative cuts are added from the menu and cut material', async ({ ap
   await expect.poll(async () => (await project(page)).operations[3]?.texture?.length).toBe(18)
   await shoot(page, '3-texture-settings')
 
+  // With nothing selected a texture covers the board.
+  await add(page, ui, [], 'Texture')
+  await expect.poll(async () => (await project(page)).operations[4]?.target).toEqual({ source: 'stock' })
+  await page.keyboard.press('Control+z')
+  await expect(ui.operations.rows(page)).toHaveCount(4)
+
   await add(page, ui, ['Label'], 'Quick engrave')
   await expect(ui.operations.rows(page)).toHaveCount(5)
   await shoot(page, '4-engrave-settings')
