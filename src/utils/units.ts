@@ -401,6 +401,14 @@ function convertOperation(operation: Operation, from: Units, to: Units): Operati
         fitGap: convertLength(operation.inlay.fitGap, from, to),
       },
     } : {}),
+    ...(operation.setLead ? {
+      setLead: {
+        ...operation.setLead,
+        length: convertLength(operation.setLead.length, from, to),
+        radius: convertLength(operation.setLead.radius, from, to),
+        overcut: convertLength(operation.setLead.overcut, from, to),
+      },
+    } : {}),
     stockToLeaveRadial: convertLength(operation.stockToLeaveRadial, from, to),
     stockToLeaveAxial: convertLength(operation.stockToLeaveAxial, from, to),
     trochoidalCutWidth: operation.trochoidalCutWidth === undefined

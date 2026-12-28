@@ -94,7 +94,10 @@ export function linkedRestSettings(source: Operation, pass: Operation): Operatio
     pass: source.kind === 'pocket' ? 'rough' : source.pass,
     edgeStrategy: source.edgeStrategy,
     stockToLeaveAxial: Math.max(source.stockToLeaveAxial, pass.stockToLeaveAxial),
-    stockToLeaveRadial: Math.max(source.stockToLeaveRadial, pass.stockToLeaveRadial),
+    // A source that cuts past its line keeps doing so, unless the rest pass leaves stock.
+    stockToLeaveRadial: source.stockToLeaveRadial < 0 && pass.stockToLeaveRadial <= 0
+      ? source.stockToLeaveRadial
+      : Math.max(source.stockToLeaveRadial, pass.stockToLeaveRadial),
     verticalOvercut: source.verticalOvercut,
     xyLeadStrategy: undefined,
     cornerRelief: 'none',

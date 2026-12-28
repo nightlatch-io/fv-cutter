@@ -460,7 +460,7 @@ export function operationFootprint(project: Project, operation: Operation): Oper
   const grow =
     2 * toolDiameter
     + (operation.trochoidalCutWidth ?? 0)
-    + (operation.stockToLeaveRadial ?? 0)
+    + Math.abs(operation.stockToLeaveRadial ?? 0)
 
   return {
     bounds: {

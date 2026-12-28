@@ -97,6 +97,22 @@ export function isRoughEdgeRoute(operation: Operation): boolean {
  *  edge routes sit outside #614's scope, so CLEARING_CONTROL_SUPPORT does not
  *  classify them and each predicate keeps this boundary check beside the
  *  table lookup. */
+/** Can the self-sizing tangent arc change this operation's cut? */
+export function fittedLeadApplies(operation: Operation): boolean {
+  if (operation.pass === 'finish') return isEdgeRouteKind(operation.kind) || operation.finishWalls
+  return roughingRingIsTheFinishedWall(operation)
+}
+
+/** Can the user size this operation's lead-in and lead-out? */
+export function setLeadApplies(operation: Operation): boolean {
+  return isEdgeRouteKind(operation.kind) && !isTrochoidalEdgeRoughing(operation)
+}
+
+/** Does stock to leave below zero cut past the line here? */
+export function cutsPastItsLine(operation: Operation): boolean {
+  return isEdgeRouteKind(operation.kind) || operation.kind === 'pocket'
+}
+
 function isEdgeRouteKind(kind: OperationKind): boolean {
   return kind === 'edge_route_inside' || kind === 'edge_route_outside'
 }
@@ -645,10 +661,7 @@ export const OPERATION_FIELDS: readonly OperationFieldSpec[] = [
         || operation.kind === 'surface_clean'
         || operation.kind === 'rough_surface'
       if (!carries) return false
-      if (operation.pass === 'finish') {
-        return isEdgeRouteKind(operation.kind) || operation.finishWalls
-      }
-      return roughingRingIsTheFinishedWall(operation)
+      return setLeadApplies(operation) || fittedLeadApplies(operation)
     },
   },
   {

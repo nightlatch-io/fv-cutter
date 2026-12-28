@@ -55,7 +55,7 @@ interface PlacedGlyph { char: string; x: number; glyph: UnitGlyph }
 interface Line { glyphs: PlacedGlyph[]; extent: Extent | null }
 
 /** Normal distance between baselines, in letter heights. */
-const LINE_PITCH = 1.6
+export const LINE_PITCH = 1.6
 const FIT_STEPS = 40
 
 const extents = new WeakMap<UnitGlyph, Extent | null>()

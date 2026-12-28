@@ -169,6 +169,7 @@ export function operationComputationEquals(a: Operation, b: Operation): boolean 
     && a.entryRampAngle === b.entryRampAngle
     && a.entryHelixDiameterPercent === b.entryHelixDiameterPercent
     && a.xyLeadStrategy === b.xyLeadStrategy
+    && projectsEqual(a.setLead ?? null, b.setLead ?? null)
     && a.pocketSlotFeedPercent === b.pocketSlotFeedPercent
     && a.pocketFeedReduction === b.pocketFeedReduction
     && a.roundOutsideCorners === b.roundOutsideCorners

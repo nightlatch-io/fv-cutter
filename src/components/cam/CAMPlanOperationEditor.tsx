@@ -321,6 +321,7 @@ export function CAMPlanOperationEditor({ draft, tools, units, onPatch, onUseReco
               options={[
                 { value: 'none', label: camT('cam.operation.xyLeadNone') },
                 { value: 'arc', label: camT('cam.operation.xyLeadArc') },
+                ...(operation.xyLeadStrategy === 'set' ? [{ value: 'set', label: camT('cam.setLead.option') }] : []),
               ]}
               onChange={(xyLeadStrategy) => onPatch({ xyLeadStrategy: xyLeadStrategy as Operation['xyLeadStrategy'] })}
             />

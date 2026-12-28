@@ -95,6 +95,28 @@ export interface VectricCadGroupEntity {
   sheetUuid: string
   mat3: Mat3RowMajor
   children: VectricCadEntity[]
+  /** A straight text block's own letters, whose placed outlines are `children`. */
+  text?: VectricTextBlock
+}
+
+/** One letter of a text block: outlines about its origin, y up, in the block's own units. */
+export interface VectricTextLetter {
+  char: string
+  /** Distance from this pen position to the next, kerning included. */
+  advance: number
+  kerning: number
+  /** Pen position along the line, and the letter's origin from there. */
+  pen: number
+  originX: number
+  contours: ReadonlyArray<{ closed: boolean; spans: VectricContourSpan[] }>
+}
+
+export interface VectricTextBlock {
+  fontName: string
+  align: 'left' | 'center' | 'right'
+  /** Block units to sheet inches. */
+  toSheet: Mat3RowMajor
+  lines: Array<{ baseline: number; letters: VectricTextLetter[] }>
 }
 
 export type VectricCadEntity = VectricCadContourEntity | VectricCadGroupEntity
@@ -1673,6 +1695,7 @@ function transformContourSpan(span: VectricContourSpan, m: Mat3RowMajor): Vectri
 }
 
 interface ParsedTxtChar {
+  char: string
   adv: number
   originX: number
   kern: number
@@ -1702,6 +1725,7 @@ async function parseTxtBlockEntity(
     if (lineCount > 10_000) return null
 
     const lines: ParsedTxtLine[] = []
+    let descent = 0
     for (let l = 0; l < lineCount; l += 1) {
       const lineTag = await reader.readObjectTag({
         expectedClass: 'txtLine',
@@ -1735,8 +1759,7 @@ async function parseTxtBlockEntity(
           if (charTag.kind === 'null') continue
           if (charTag.kind === 'new') reader.registerObject(charTag.objSlot, {})
           const charVer = await reader.readU32()
-          const _charCode = await reader.readU32()
-          void _charCode
+          const charCode = await reader.readU32()
           await reader.readCStringW() // fontSpec
           const adv = await reader.readF64()
 
@@ -1766,6 +1789,7 @@ async function parseTxtBlockEntity(
           const kern = tv.getFloat64(25, true)
           const width = tv.getFloat64(57, true)
           chars.push({
+            char: charCode > 0 && charCode <= 0x10ffff ? String.fromCodePoint(charCode) : '',
             adv: Number.isFinite(adv) ? adv : 0,
             originX: Number.isFinite(originX) ? originX : 0,
             kern: Number.isFinite(kern) ? kern : 0,
@@ -1777,16 +1801,16 @@ async function parseTxtBlockEntity(
 
       const lineOffsetY = await reader.readF64()
       await reader.readCStringW() // line fontSpec
-      await reader.skip(meta.baseVer <= 7 ? 32 : 60) // line style & spacing tail
+      await reader.skip(meta.baseVer <= 7 ? 32 : 40) // four letter heights, then a scale since baseVer 8
+      // Saved as the step down from the line above.
+      descent += Number.isFinite(lineOffsetY) ? lineOffsetY : 0
       lines.push({
         chars,
-        lineOffsetY: Number.isFinite(lineOffsetY) ? lineOffsetY : 0,
+        lineOffsetY: descent,
       })
     }
 
-    if (meta.baseVer <= 7) {
-      await reader.skip(20) // 16B zero + 0xffffffff before txtBaseCurve
-    }
+    await reader.skip(20) // 16B zero + 0xffffffff before txtBaseCurve
 
     // Parse `txtBaseCurve` (baseline line for straight text or guide curve for text-on-a-curve)
     let baseCurveSpans: VectricContourSpan[] = []
@@ -1827,6 +1851,7 @@ async function parseTxtBlockEntity(
     const totalLen = poly.length > 0 ? poly[poly.length - 1].s : 0
 
     const children: VectricCadEntity[] = []
+    const textLines: VectricTextBlock['lines'] = []
     for (const line of lines) {
       if (line.chars.length === 0) continue
       const firstChar = line.chars[0]
@@ -1852,8 +1877,18 @@ async function parseTxtBlockEntity(
         : -line.lineOffsetY - offsetDist
 
       let cursorS = startS + s0Off
+      const letters: VectricTextLetter[] = []
+      textLines.push({ baseline: normalOffset, letters })
       for (const ch of line.chars) {
         const centerS = cursorS + ch.originX
+        letters.push({
+          char: ch.char,
+          advance: ch.adv * spacingScale,
+          kerning: ch.kern * spacingScale,
+          pen: cursorS,
+          originX: ch.originX,
+          contours: ch.contours,
+        })
         const frame = poly.length >= 2
           ? evalCurveFrameAtArcLen(poly, centerS, baseCurveClosed)
           : { x: centerS, y: 0, tx: 1, ty: 0 }
@@ -1892,6 +1927,19 @@ async function parseTxtBlockEntity(
     }
 
     if (children.length === 0) return null
+    const start = poly.length >= 2 ? evalCurveFrameAtArcLen(poly, 0, false) : { x: 0, y: 0, tx: 1, ty: 0 }
+    const straight = !isOnCurve && poly.every((point) => (
+      Math.abs((point.x - start.x) * start.ty - (point.y - start.y) * start.tx) <= 1e-6 * Math.max(1, totalLen)
+    ))
+    const fontName = meta.cadParams.get('_txtblkfont_name')
+    const text: VectricTextBlock | null = straight
+      ? {
+        fontName: typeof fontName === 'string' ? fontName : '',
+        align: justify === 1 ? 'right' : justify === 2 ? 'center' : 'left',
+        toSheet: multiplyMat3Local(meta.mat3, [start.tx, -start.ty, start.x, start.ty, start.tx, start.y, 0, 0, 1]),
+        lines: textLines,
+      }
+      : null
     return {
       kind: 'group',
       entityGuidHex: meta.entityGuidHex,
@@ -1900,6 +1948,7 @@ async function parseTxtBlockEntity(
       sheetUuid: meta.sheetUuid,
       mat3: IDENTITY_MAT3,
       children,
+      ...(text ? { text } : {}),
     }
   } catch {
     return null
@@ -3127,6 +3176,10 @@ function scaleCadEntityToInches(entity: VectricCadEntity, factor: number): void 
   if (entity.kind === 'group') {
     for (const child of entity.children) {
       scaleCadEntityToInches(child, factor)
+    }
+    if (entity.text) {
+      const [a, b, c, d, e, f, ...rest] = entity.text.toSheet
+      entity.text = { ...entity.text, toSheet: [a * factor, b * factor, c * factor, d * factor, e * factor, f * factor, rest[0], rest[1], rest[2]] }
     }
     return
   }

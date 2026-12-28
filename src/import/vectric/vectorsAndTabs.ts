@@ -34,9 +34,13 @@ import {
   type SketchFeature,
   type SketchProfile,
   type Tab,
+  type DrawingLayer,
+  type TextFeatureData,
 } from '../../types/project'
 import { convertLength, type Units } from '../../utils/units'
+import { LAYER_COLORS } from '../../engine/designPrint/printPalette'
 import { applyMat3ToPoint, multiplyMat3 } from './compositor'
+import { editableVectricText } from './textFeatures'
 import {
   IDENTITY_MAT3,
   type Crv3dDocumentData,
@@ -69,6 +73,8 @@ export interface SheetPlacementTransform {
 
 export interface TranslatedSheetVectorsAndTabs {
   folders: FeatureFolder[]
+  /** The file's layers, in its order, as drawing layers. */
+  layers: DrawingLayer[]
   features: SketchFeature[]
   tabs: Tab[]
   hasBottomContent: boolean
@@ -399,11 +405,14 @@ function convertContourTabs(
 }
 
 interface RawExtractedContour {
+  /** The whole block as text that can still be typed over; `profile` is then its frame. */
+  text?: TextFeatureData
   layerName: string
   layerVisible: boolean
   face: FlatFace
   profile: SketchProfile
-  contour: VectricCadContourEntity
+  /** Null for text. */
+  contour: VectricCadContourEntity | null
   worldMat: Mat3RowMajor
   name: string
   entityGuids: string[]
@@ -444,6 +453,30 @@ function collectSheetContours(
       })
     } else {
       const nextMat = multiplyMat3(parentMat, ent.mat3)
+      if (ent.text) {
+        const face: FlatFace = bottomSideUuid && ent.sideUuid === bottomSideUuid ? 'bottom' : 'top'
+        const drawn = ent.children.flatMap((child) => (
+          child.kind === 'contour' ? convertVectricContourToProfile(child, nextMat, placement, face) ?? [] : []
+        ))
+        const editable = editableVectricText(ent.text, (x, y) => {
+          const point = applyMat3ToPoint(nextMat, x, y)
+          return mapSheetInchToProjectPoint(point.x, point.y, placement, face)
+        }, drawn)
+        if (editable) {
+          out.push({
+            layerName,
+            layerVisible,
+            face,
+            profile: editable.profile,
+            text: editable.text,
+            contour: null,
+            worldMat: nextMat,
+            name: `${layerName} ${editable.text.text.replace(/\s+/g, ' ').slice(0, 40)}`,
+            entityGuids: [...groupGuids, ent.entityGuidHex],
+          })
+          continue
+        }
+      }
       collectSheetContours(
         ent.children,
         nextMat,
@@ -497,7 +530,7 @@ export function translateSheetVectorsAndTabs(params: {
   }
 
   if (extracted.length === 0) {
-    return { folders: [], features: [], tabs: [], hasBottomContent: false, warnings: [], featureIdsByEntity: new Map() }
+    return { folders: [], layers: [], features: [], tabs: [], hasBottomContent: false, warnings: [], featureIdsByEntity: new Map() }
   }
 
   // Classify Top and Bottom contours separately so nesting on Top never subtracts Bottom contours!
@@ -522,6 +555,21 @@ export function translateSheetVectorsAndTabs(params: {
     }
     foldersByName.set(fullFolderName, folder)
     return folder.id
+  }
+
+  const layers: DrawingLayer[] = []
+  const getOrCreateLayerId = (name: string, visible: boolean): string => {
+    const existing = layers.find((layer) => layer.name === name)
+    if (existing) return existing.id
+    const layer: DrawingLayer = {
+      id: `layer${String(layers.length + 1).padStart(4, '0')}`,
+      name,
+      color: LAYER_COLORS[layers.length % LAYER_COLORS.length],
+      visible,
+      locked: false,
+    }
+    layers.push(layer)
+    return layer.id
   }
 
   const faces: FlatFace[] = ['top', 'bottom']
@@ -572,11 +620,13 @@ export function translateSheetVectorsAndTabs(params: {
       features.push({
         id: featureId,
         name: cShape.name,
-        kind: inferFeatureKind(cShape.profile),
+        kind: src.text ? 'text' : inferFeatureKind(cShape.profile),
+        ...(src.text ? { text: src.text } : {}),
         folderId,
+        layerId: getOrCreateLayerId(src.layerName, src.layerVisible),
         authoringFace: face,
         sketch: {
-          profile: cShape.profile,
+          profile: src.text ? src.profile : cShape.profile,
           origin: { x: 0, y: 0 },
           orientationAngle: 90,
           dimensions: [],
@@ -589,7 +639,7 @@ export function translateSheetVectorsAndTabs(params: {
         locked: false,
       })
 
-      if (importTabs && src.contour.tabs.length > 0 && face === 'top') {
+      if (importTabs && src.contour && src.contour.tabs.length > 0 && face === 'top') {
         const contourTabs = convertContourTabs(
           src.contour,
           src.worldMat,
@@ -605,6 +655,7 @@ export function translateSheetVectorsAndTabs(params: {
 
   return {
     folders: Array.from(foldersByName.values()),
+    layers,
     features,
     tabs,
     hasBottomContent,

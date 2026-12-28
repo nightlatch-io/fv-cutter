@@ -266,6 +266,25 @@ export function dedupeProjectIds(project: Project): Project {
   }
 }
 
+/** The size of an edge route's set leads, kept only while the operation uses them and every number is sound. */
+function normalizedSetLead(operation: Operation): Pick<Operation, 'setLead'> {
+  const lead = operation.setLead
+  if (operation.xyLeadStrategy !== 'set' || !lead
+    || (operation.kind !== 'edge_route_inside' && operation.kind !== 'edge_route_outside')) return { setLead: undefined }
+  const size = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0)
+  return {
+    setLead: {
+      shape: lead.shape === 'arc' ? 'arc' : 'line',
+      in: lead.in !== false,
+      out: lead.out !== false,
+      length: size(lead.length),
+      angle: Number.isFinite(lead.angle) ? Math.min(90, Math.max(0, lead.angle)) : 45,
+      radius: size(lead.radius),
+      overcut: size(lead.overcut),
+    },
+  }
+}
+
 export function normalizeOperation(rawOperation: Operation, project: Project, index: number): Operation {
   // Migrate the retired recursive skeleton op to the medial-axis op (issue
   // #279). Legacy parameters stay serialized for compatibility; the current
@@ -315,7 +334,11 @@ export function normalizeOperation(rawOperation: Operation, project: Project, in
         || operation.kind === 'edge_route_inside'
         || operation.kind === 'edge_route_outside')
       ? ('arc' as const)
-      : undefined,
+      : operation.xyLeadStrategy === 'set'
+        && (operation.kind === 'edge_route_inside' || operation.kind === 'edge_route_outside')
+        ? ('set' as const)
+        : undefined,
+    ...normalizedSetLead(operation),
     // Vertical overcut (issue #834) is not backfilled either: absent is zero,
     // so a saved project keeps its bytes and its motion. The stored value is
     // kept exactly — a negative, non-finite or over-limit amount is refused by

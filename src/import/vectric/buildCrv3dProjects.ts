@@ -889,6 +889,7 @@ export async function importCrv3dSheetProject(
     setups,
     activeSetupId,
     featureFolders: folders,
+    ...(vecResult.layers.length > 0 ? { layers: vecResult.layers } : {}),
     features,
     tabs: vecResult.tabs,
     operations: [],

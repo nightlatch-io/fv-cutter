@@ -14,6 +14,7 @@ Vectric Aspire (`.crv3d`), VCarve / Cut2D (`.crv`), and 3D clipart (`.3dClip`) b
 - `compositor.ts` — Vectric 3D relief evaluator: `PoolReliefCache`, affine composition/inversion, sentinel (`0x4B18967F`) exclusion in `sampleReliefBilinear`, Z modifiers, 5 combine modes, `LevelEffectMirror`, `materializeCrv3dSheetReliefs`, and `materializeClip3dReliefs`
 - `vectorsAndTabs.ts` — lossless `vdContour` span converter with Cartesian-to-top-down Y inversion, `classifyImportShapes` integration, `FeatureFolder` mapping, `authoringFace`, and `vcToolpathTab` → `Tab` conversion
 - `toolpaths.ts` — `Toolpaths/ToolpathData` reader (`parseVectricToolpaths`): each toolpath's dialog settings, tool and target vector GUIDs; calculated moves are not read
+- `textFeatures.ts` — turns a straight text block into editable text whose font is the letters the file holds; keeps the outlines when the two would differ
 - `toolpathOperations.ts` — `planVectricToolpaths` gives targeted shapes the role and depth their cut needs, `addVectricOperations` adds the tools and operations; anything without a confirmed equivalent is reported
 - `heightfieldMesh.ts` — tolerance-driven adaptive heightfield triangulator (`triangulateReliefGrid`) producing closed 2-manifold `ImportedTriangleMesh` bodies within the 2,000,000-triangle budget with zero Three.js dependencies
 - `vectricProtocol.ts` — typed worker request/response messages (`clip3d-tessellate`, `crv3d-inspect`, `crv3d-sheet-reliefs`)

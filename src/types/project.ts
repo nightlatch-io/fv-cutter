@@ -955,7 +955,22 @@ export type EntryStrategy = 'plunge' | 'helix' | 'ramp'
  * `'arc'` applies BOTH the entry and the exit lead; a half-configured exit that
  * silently left the surface engagement unchanged is not a state worth offering.
  */
-export type XyLeadStrategy = 'none' | 'arc'
+export type XyLeadStrategy = 'none' | 'arc' | 'set'
+
+/** A lead-in and lead-out sized by the user, for edge routes with `xyLeadStrategy: 'set'`. Lengths in project units. */
+export interface SetLead {
+  shape: 'line' | 'arc'
+  in: boolean
+  out: boolean
+  /** Length of the line, or of the arc along its curve (at most half a turn). */
+  length: number
+  /** Angle between a line lead and the cut, degrees. */
+  angle: number
+  /** Radius of an arc lead. */
+  radius: number
+  /** How far a closed cut runs on past its start point before it leaves. */
+  overcut: number
+}
 /**
  * Corner-relief style for a clearing operation (issue #203).
  *
@@ -1092,6 +1107,8 @@ export interface Operation {
    *  leaves a surface that survives into the part; every other operation
    *  ignores it and normalisation strips it there. */
   xyLeadStrategy?: XyLeadStrategy
+  /** Size of the leads of an edge route when `xyLeadStrategy` is `'set'`. */
+  setLead?: SetLead
   /** Feed percentage (1-100) applied to fully engaged (slotting) pocket cuts:
    *  each section's innermost offset loop, ring segments crossing uncleared
    *  pinch corridors, the parallel boundary pass and first fill line, and the

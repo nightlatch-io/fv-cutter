@@ -137,6 +137,7 @@ Class-specific suffixes:
     - `vcCadPolyline` (`sub_ver=2`) / `vcCadContour` (`sub_ver=2`, or V13 `sub_ver=5`): `vdContour` (`ver=7`, `<id>` + `u8 closed` + `9B` + `span_cnt` spans: `0`=line, `1`=bulge arc, `2`=cubic bezier, `baseSpanVer=2` or V13 `baseSpanVer=3` with +8B header field, plus `16B` GUID + `<iH>` — or V13 `<u16 1>` + `16B` aux GUID — + `tab_cnt` `vcToolpathTab`s). Span coordinates are already stored in sheet space.
     - `vcCadObjectGroup` (`sub_ver=1`): `child_cnt` nested `vcCadObject`s.
     - `txtBlock` (`sub_ver=6`): `txtLine` -> `txtWord` -> `txtChar` (`vdContourGroup` glyph outlines + advance/origin/kerning metrics) + `txtBaseCurve` (`vdContour` baseline or curve guide), placed with `utParameterList` (`_txtblk*`) and `vcCadObject.mat3`.
+      - Each `txtLine` ends with its step down from the line above (`f64`), a font string and 32 bytes of letter heights (40 since `baseVer` 8). 20 bytes follow the last line, before `txtBaseCurve`. A `txtChar` is drawn about its middle, `originX` from the pen.
     - `vcCadModelPreview` (`sub_ver=6`) / `vcCadToolpathPreview` (`sub_ver=4`): preview proxy bitmaps/contours (excluded from 2D CAD design vectors).
   - Footer: `16B active_layer_guid`, `<II u2=2|3, sheet_cnt>`, `sheet_cnt` × `vcCadSheet` (`ver=3|4`, `sheet_uuid`, `CStringW name`, `<I mat_ver=8><B is_metric><B flag>`, `bbox6 = [x0, y0, -thickness, x1, y1, 0.0]`, `16B`, `side_cnt` × `mcMaterialSideData`, `mcRotaryMaterialData`), and active sheet UUID.
 
@@ -156,7 +157,9 @@ Setting prefixes: `_vcpd` V-carve, `_ppd` profile, `_pkpd` pocket (also saved in
 How the settings turn into motion:
 
 - **Nested outlines** alternate. A `Profile Outside` runs on the inner side of an outline that lies inside another selected one, and a pocket leaves it standing. For `Profile Inside` the mirrored rule is *unverified*.
-- **Pocket**: before version 11 the page is `_pkpd`, later `_mtpkpd` (shared) plus `_mtpkptpd` (per tool: `CutDirection`, `DoRamping`, `RampDistance`). `_mctddNumPasses` may be numbered by tool (`_mctddNumPasses_Tool_1`). `ToolpathIndex` above 0 is a further tool of the same pocket.
+- **Pocket**: before version 11 the page is `_pkpd`, later `_mtpkpd` (shared) plus `_mtpkptpd` (per tool: `CutDirection`, `DoRamping`, `RampDistance`). `_mctddNumPasses` may be numbered by tool (`_mctddNumPasses_Tool_1`). `ToolpathIndex` above 0 is a further tool of the same pocket, which cuts what the tools before it left; with several tools the first one's type is `AreaClearToolpath`.
+- **Allowance** (`_ppdAllowance`, `_pkpdAllowance`, `_mtpkpdAllowance`) below zero cuts past the line. Islands of a pocket get narrower by as much.
+- **Leads** (`_mcld`), checked against saved moves: `DoRamping` is the box that turns leads on. `DoLeadOut` may stay ticked under it, and then nothing is cut. `LeadType` `0` is a line of `LeadLength` at `LinearAngle` to the cut, on every pass and from the side the cutter runs on. `1` is an arc of `CircularRadius` (*unverified*, no sample uses one). `OvercutDistance` runs on past the start point.
 - **V-carve clearance** (`AreaClearToolpath`, named `<name> [Clear n]`): `mcBaseToolpathName` links it to its `VCarveToolpath`. At the flat depth the tool stays `depth * tan(V angle / 2)` inside the outline; higher levels may go wider.
 - **Drilling** (`_dpd`): `StartDepth`, `CutDepth`, `PeckDrill` (by the tool's stepdown), `UseDwell`, `DwellTime`.
 - **3D roughing** (`RoughMachine`): `_pkpdDoZLevelRoughing`, `_pkpdZLevelStrategy` (`0` = offset, others *unverified*), `_pkpdRoughingAllowance`. The tool centre goes `_pkpdAllowance` past the boundary vector.

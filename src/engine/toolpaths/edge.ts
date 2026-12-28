@@ -108,6 +108,8 @@ import {
   type XyLeadOptions,
 } from './xyLead'
 import { appendAll } from './appendAll'
+import { shrinkRoutedPart } from './cutAllowance'
+import { setLeadOf, setLeadReach } from './setLead'
 import { overcutBottomZ, resolveVerticalOvercut, STOCK_BOTTOM_Z, verticalOvercutWarning } from './verticalOvercut'
 import { edgeRouteOvercutApplies } from './verticalOvercutTargets'
 
@@ -975,7 +977,8 @@ function* fragmentedContourLevels(
         // the point it can reach tangentially and moves the descent to the
         // far end of the arc; without it the cutter lands on the wall and
         // starts cutting from a standstill.
-        const isFullEntry = !transitionLinksAtDepth(
+        const setLead = levelLead?.options.setLead
+        const isFullEntry = setLead !== undefined || !transitionLinksAtDepth(
           position, contourStartPoint(loop, z), safeZ, toolDiameter, linkIsClear,
         )
         const leadPlan = planWallLeadIn(levelLead, loop, isFullEntry, position)
@@ -983,8 +986,14 @@ function* fragmentedContourLevels(
         const start = leadPlan
           ? { x: leadPlan.staging.x, y: leadPlan.staging.y, z }
           : contourStartPoint(points, z)
+        // A set lead starts beside the cut, often in uncut stock, so the tool
+        // lifts and comes down there; a ramp runs along the lead and the cut.
+        if (setLead) position = retractToSafe(target, position, safeZ)
+        const closedEntry = leadPlan && constrainRampToCutPath
+          ? withEntryRampPath(levelEntry, { points: [...leadPlan.points, ...points.slice(1), points[0]], closed: false })
+          : fragmentEntry
         position = transitionToCutEntry(
-          target, position, start, safeZ, toolDiameter, linkIsClear, fragmentEntry,
+          target, position, start, safeZ, toolDiameter, linkIsClear, closedEntry,
         )
         if (leadPlan && levelLead) {
           position = emitXyLead(target, position, leadPlan, z, levelLead.options, 'lead_in')
@@ -1593,7 +1602,10 @@ function generateEdgeRouteToolpathSingle(
   // as a trochoidal one. There is no mark here for a lead to prevent.
   const wallQualifiesForLead = !isTrochoidal
     && (operation.pass === 'finish' || roughingRingIsTheFinishedWall(operation))
-  const carriesWallLead = wallQualifiesForLead && descentCanAffordALead(operation)
+  // A lead sized by the user is cut as asked, on every pass and level, with
+  // whatever entry they chose.
+  const setLead = isTrochoidal ? null : setLeadOf(operation)
+  const carriesWallLead = setLead !== null || (wallQualifiesForLead && descentCanAffordALead(operation))
   /**
    * A requested OUTSIDE ramp is kerf-bound (issue #1084): it may only follow
    * the operation's own cut polyline, so an XY lead would stage the descent
@@ -1617,7 +1629,7 @@ function generateEdgeRouteToolpathSingle(
   // slug at full depth. A narrower arc does not rescue it either: the room a
   // finish pass has is exactly the radial stock roughing left, and the narrowest
   // rung of the ladder (0.25 x D = 0.0625") is already wider than that 0.040".
-  const wallLeadDepartsAlongAnArc = operation.pass !== 'finish'
+  const wallLeadDepartsAlongAnArc = setLead !== null || operation.pass !== 'finish'
   if (wallQualifiesForLead && !carriesWallLead && operation.xyLeadStrategy === 'arc') {
     appendUniqueWarning(warnings, { code: 'xyLeadNeedsRampedEntry' })
   }
@@ -2259,7 +2271,7 @@ function generateEdgeRouteToolpathSingle(
       const span = resolveFeatureZSpan(project, feature)
       return {
         feature,
-        contourPaths: featureToClipperPaths(feature),
+        contourPaths: shrinkRoutedPart(featureToClipperPaths(feature), operation, project.meta.units),
         topZ: span.top,
         bottomZ: effectiveBottom,
       }
@@ -2337,7 +2349,7 @@ function generateEdgeRouteToolpathSingle(
     return () => {
       if (cached) return cached
       const loops = outsideKeepOutLoops(targetPaths, topZ, bottomZ)
-      cached = domainOutsideLoops(loops.all, tool.diameter * OUTSIDE_DOMAIN_REACH_DIAMETERS, loops.wall)
+      cached = domainOutsideLoops(loops.all, Math.max(tool.diameter * OUTSIDE_DOMAIN_REACH_DIAMETERS, setLeadReach(setLead) * 1.5), loops.wall)
       return cached
     }
   }
@@ -2345,7 +2357,7 @@ function generateEdgeRouteToolpathSingle(
   /** Lead options for an outside route, or undefined when this pass carries no lead. */
   function outsideLeadOptions(domain: () => EntryClearanceRegion[]): XyLeadOptions | undefined {
     if (!carriesWallLead) return undefined
-    if (outsideRampOnCutPath) {
+    if (outsideRampOnCutPath && !setLead) {
       // The ramp and the lead want opposite things here: #695 staged the lead
       // in open, domain-validated air off the wall, while #1084's kerf-bound
       // ramp must stay on the wall path. Keeping the lead would put the

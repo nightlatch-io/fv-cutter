@@ -250,7 +250,7 @@ const GLYPHS: Record<string, GlyphDefinition> = {
 }
 
 function invertOperation(operation: FeatureOperation): FeatureOperation {
-  if (operation === 'region' || operation === 'model' || operation === 'construction') return operation
+  if (operation === 'region' || operation === 'model' || operation === 'construction' || operation === 'line') return operation
   return operation === 'add' ? 'subtract' : 'add'
 }
 

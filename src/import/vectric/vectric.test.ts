@@ -204,8 +204,13 @@ test('Real .crv3d fixture parses lazily (skipping Toolpaths/ToolpathData) and co
     compRes.project.featureFolders.map((f) => f.name),
     ['Layer 1', 'Layer 2', 'Layer 3'],
   )
-  // 29 vector contours (17 plain contours + 12 outlined glyphs across 2 txtBlocks) + 3 split 3D relief islands = 32 features
-  assert.equal(compRes.project.features.length, 32)
+  // 17 plain contours + a straight text + the 6 letters of a text on a curve + 3 split 3D relief islands
+  assert.equal(compRes.project.features.length, 27)
+  assert.deepEqual(compRes.project.layers?.map(({ name }) => name), ['Layer 1', 'Layer 2', 'Layer 3'])
+  assert.ok(compRes.project.features.every((feature) => {
+    const { kind } = compRes.project.featureDefinitions[feature.definitionId]
+    return (kind === 'stl') === (feature.layerId === undefined)
+  }), 'every shape is on its Aspire layer')
   for (const feat of compRes.project.features) {
     const def = compRes.project.featureDefinitions[feat.definitionId]
     assert.equal(def.operation, def.kind === 'stl' ? 'model' : 'line')
@@ -1121,7 +1126,7 @@ test('Aspire 6.5–8.0 2D (baseVer=5/6/7, MFC vdContour ver=3/4, charVer=3 txtBl
       b.zeros(4)
     }
     b.u32(4) // subVer
-    b.u32(1) // lineCount
+    b.u32(2) // lineCount
     b.newClass('txtLine')
     b.u32(1) // lineVer=1
     b.u32(1) // wordCount
@@ -1155,6 +1160,12 @@ test('Aspire 6.5–8.0 2D (baseVer=5/6/7, MFC vdContour ver=3/4, charVer=3 txtBl
     b.f64(0) // lineOffsetY
     b.cstrW('Arial')
     b.zeros(32) // legacy line tail
+    b.u16(0x8007) // second txtLine, with no words
+    b.u32(1)
+    b.u32(0)
+    b.f64(1.5)
+    b.cstrW('Arial')
+    b.zeros(32)
     b.zeros(20) // legacy pre-baseCurve
     b.u16(0) // null txtBaseCurve
     b.zeros(12) // trailing txtBlock bytes skipped by resync
@@ -1254,6 +1265,8 @@ test('Aspire 6.5–8.0 2D (baseVer=5/6/7, MFC vdContour ver=3/4, charVer=3 txtBl
     const doc = await parseCrv3dArchive(stubCfb)
     assert.equal(doc.sheets.length, 1)
     assert.equal(doc.layers[0].entities.length, 2, `u1=${u1} baseVer=${baseVer}: expected txtBlock + polyline`)
+    const block = doc.layers[0].entities[0]
+    assert.ok(block.kind === 'group' && block.children.length === 1, 'text of several lines is read whole')
     const polyline = doc.layers[0].entities[1]
     assert.equal(polyline.kind, 'contour')
     assert.equal(polyline.spans.length, 3)
@@ -1763,9 +1776,10 @@ test('crv_test.crv imports real VCarve Pro 13.005 cmMeshModel and both sheets en
   })
   assert.equal(res1.report.format, 'Vectric VCarve Pro (.crv)')
   const defs1 = Object.values(res1.project.featureDefinitions ?? {})
-  assert.equal(defs1.length, 18)
+  assert.equal(defs1.length, 7)
+  assert.equal(defs1.filter((d) => d.kind === 'text' && !!d.text?.text).length, 1, 'text stays text')
   assert.equal(defs1.filter((d) => d.operation === 'model').length, 1)
-  assert.equal(defs1.filter((d) => d.operation === 'line').length, 16)
+  assert.equal(defs1.filter((d) => d.operation === 'line').length, 5)
   assert.equal(defs1.filter((d) => d.operation === 'add').length, 1, 'the profiled shape becomes the part to cut out')
   const assets1 = Object.values(res1.project.modelAssets ?? {})
   assert.equal(assets1.length, 1)
@@ -2120,7 +2134,7 @@ test('End-to-end .crv import surfaces reliefs-resampled, reliefs-unsupported-mod
   assert.equal(Object.keys(unsupportedRes.project.modelAssets).length, 0)
   assert.equal(
     Object.values(unsupportedRes.project.featureDefinitions).filter((d) => d.operation === 'line').length,
-    17,
+    6,
   )
 
   // 2. Build a multi-component ObjectData stream combining mixed-DPI cmMeshModel reliefs, an unsupported pool entry, and LevelEffectCrop

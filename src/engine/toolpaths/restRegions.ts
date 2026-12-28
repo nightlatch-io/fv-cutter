@@ -46,6 +46,7 @@ import { operationFace, withoutUnreachableSubtracts } from '../setupTargets'
 import { significantSilhouettePaths } from './silhouette'
 import type { ClipperPath, ClipperPoint, ResolvedPocketRegion, ResolvedPocketResult } from './types'
 import { appendAll } from './appendAll'
+import { shrinkRoutedPart } from './cutAllowance'
 
 export interface RestRegionDraft {
   profile: SketchFeature['sketch']['profile']
@@ -654,7 +655,7 @@ function generateOutsideEdgeRestRegionDrafts(project: Project, operation: Operat
   }
 
   const radialLeave = Math.max(0, operation.stockToLeaveRadial)
-  const sourcePaths = unionClipperPaths(sourceFeatures.flatMap(featureToAreaPaths))
+  const sourcePaths = shrinkRoutedPart(unionClipperPaths(sourceFeatures.flatMap(featureToAreaPaths)), operation, project.meta.units)
   const outerLimit = offsetClosedPaths(sourcePaths, toolRadius + radialLeave, ClipperLib.JoinType.jtMiter)
   let sourceBand = differenceClipperPaths(outerLimit, sourcePaths)
   const centerPaths = offsetClosedPaths(sourcePaths, toolRadius + radialLeave, ClipperLib.JoinType.jtMiter)

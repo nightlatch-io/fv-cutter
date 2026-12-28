@@ -90,6 +90,8 @@ export const bookletZhCN: Record<keyof typeof bookletEn, string> = {
   'booklet.entryStrategy.helix': '螺旋下刀',
   'booklet.entryStrategy.ramp': '斜坡下刀',
   'booklet.xyLead.arc': '相切圆弧',
+  'booklet.xyLead.setLine': '直线',
+  'booklet.xyLead.setArc': '圆弧',
   'booklet.label.cleanWallCorners': '圆角处理侧壁转角',
   'booklet.label.cornerRelief': '拐角让位',
   'booklet.label.verticalOvercut': '垂直过切',

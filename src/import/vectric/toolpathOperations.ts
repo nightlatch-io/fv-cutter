@@ -51,6 +51,8 @@ interface CutSettings {
   cutDepth: number
   patch: Partial<Operation>
   omitted: boolean
+  /** A smaller tool of a pocket cut with several tools. */
+  laterTool?: boolean
   /** 3D cuts only: how far past the boundary shapes the tool centre goes, in inches. */
   boundaryAllowance?: number
 }
@@ -69,6 +71,8 @@ interface PlannedOperation {
   bottom: boolean
   tool: VectricToolRecord | null
   patch: Partial<Operation>
+  /** Cuts only what the tool of this operation left. */
+  restOf?: PlannedOperation
 }
 
 export interface VectricToolpathPlan {
@@ -248,14 +252,15 @@ function pocketSettings(toolpath: VectricToolpath, context: CutContext): CutSett
     patch.entryRampAngle = rampAngle(passes > 0 ? cutDepth / passes : cutDepth, toolPage.inches('RampDistance'))
   }
   const allowance = page.inches('Allowance')
-  if (allowance > 0) patch.stockToLeaveRadial = round(allowance * unitScale)
+  if (allowance !== 0) patch.stockToLeaveRadial = round(allowance * unitScale)
   const laterTool = multiTool && typeof settings.get('ToolpathIndex') === 'number' && settings.get('ToolpathIndex') !== 0
   return {
     kind: 'pocket',
     startDepth: page.inches('StartDepth'),
     cutDepth,
     patch,
-    omitted: allowance < 0 || laterTool || isInlayDialog(toolpath) || (page.flag('ProjectToolpath') && hasModels),
+    laterTool,
+    omitted: isInlayDialog(toolpath) || (page.flag('ProjectToolpath') && hasModels),
   }
 }
 
@@ -294,16 +299,28 @@ function profileSettings(toolpath: VectricToolpath, context: CutContext): CutSet
   const stepIn = passes > 0 ? cutDepth / passes : 0
   if (stepIn > 0) patch.stepdown = round(stepIn * unitScale)
   // A straight inlay's profile rounds its corners and can have a shelf; neither has been seen in a sample.
-  let omitted = lead.flag('DoRamping') || lead.flag('DoLeadOut') || page.flag('DoFluting')
+  let omitted = page.flag('DoFluting')
     || isInlayDialog(toolpath) || page.number('InlayStepDepth') > 0
 
   if (kind === 'follow_line') {
     patch.carveDepth = round(cutDepth * unitScale)
     patch.maxCarveDepth = patch.carveDepth
-    omitted ||= allowance !== 0 || ramp.flag('DoRamping')
+    omitted ||= allowance !== 0 || ramp.flag('DoRamping') || lead.flag('DoRamping')
   } else {
-    if (allowance >= 0) patch.stockToLeaveRadial = round(allowance * unitScale)
-    else omitted = true
+    patch.stockToLeaveRadial = round(allowance * unitScale)
+    // 'DoRamping' is the box that turns leads on; without it the lead-out box is saved but not cut.
+    if (lead.flag('DoRamping')) {
+      patch.xyLeadStrategy = 'set'
+      patch.setLead = {
+        shape: lead.number('LeadType') === 1 ? 'arc' : 'line',
+        in: true,
+        out: lead.flag('DoLeadOut'),
+        length: round(lead.inches('LeadLength') * unitScale),
+        angle: lead.number('LinearAngle'),
+        radius: round(lead.inches('CircularRadius') * unitScale),
+        overcut: round(lead.inches('OvercutDistance') * unitScale),
+      }
+    }
     patch.entryStrategy = 'plunge'
     if (ramp.flag('DoRamping')) {
       // Constraint 0 is a ramp of fixed length, otherwise of fixed angle.
@@ -413,7 +430,7 @@ function cutSettings(toolpath: VectricToolpath, context: CutContext): CutSetting
   if (has(settings, '_vcpd')) return vCarveSettings(toolpath, context)
   if (has(settings, '_dpd')) return drillSettings(toolpath, context)
   if (has(settings, '_ppd')) return profileSettings(toolpath, context)
-  if (/^pocket$/i.test(type) && (has(settings, '_pkpd') || has(settings, '_mtpkpd'))) return pocketSettings(toolpath, context)
+  if (/^(pocket|areacleartoolpath)$/i.test(type) && (has(settings, '_pkpd') || has(settings, '_mtpkpd'))) return pocketSettings(toolpath, context)
   return null
 }
 
@@ -513,6 +530,15 @@ export function planVectricToolpaths(params: {
       operations.push(...planned.map((operation) => ({ ...operation, tool })))
       converted.push(name)
     }
+
+    // The smaller tools of a pocket cut what the first one left.
+    const firstTool = cut.laterTool ? operations.at(-1) : undefined
+    const root = firstTool?.restOf ?? firstTool
+    if (root?.kind === 'pocket' && root.name === name) {
+      finish([{ name, kind: 'pocket', featureIds: root.featureIds, bottom: root.bottom, patch: { ...root.patch, ...cut.patch }, restOf: root }])
+      continue
+    }
+    if (cut.laterTool) cut.omitted = true
 
     if (cut.boundaryAllowance !== undefined) {
       const tops = models.filter((model) => model.authoringFace !== 'bottom')
@@ -806,6 +832,7 @@ export function addVectricOperations(project: Project, plan: VectricToolpathPlan
       : project.meta,
   }
   const toolByRecord = new Map<string, Tool>()
+  const idOfPlanned = new Map<PlannedOperation, string>()
   const topSetup = project.setups[0]
   const bottomSetup = project.setups.find((setup) => setupFace(setup) === 'bottom')
   for (const planned of plan.operations) {
@@ -832,8 +859,10 @@ export function addVectricOperations(project: Project, plan: VectricToolpathPlan
       name: planned.name,
       setupId: (planned.bottom ? bottomSetup : topSetup)?.id ?? topSetup.id,
       ...planned.patch,
+      ...(planned.restOf ? { chainLink: { rootId: idOfPlanned.get(planned.restOf)!, role: 'rest' as const } } : {}),
       ...(tool ? {} : { toolRef: null }),
     })
+    idOfPlanned.set(planned, operation.id)
   }
   return next
 }
